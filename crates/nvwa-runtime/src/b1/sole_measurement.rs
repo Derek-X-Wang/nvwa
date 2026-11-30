@@ -73,7 +73,7 @@ fn sole_body(world: &World) -> Result<(&Session, PublishedBody<'_>), String> {
     Ok((active, body))
 }
 
-fn measure_published(
+pub(super) fn measure_published(
     world: &World,
     body: &PublishedBody<'_>,
 ) -> Result<[B1SoleMeasurement; 2], String> {

@@ -223,6 +223,10 @@ const MOTION_QUERY_USAGE: &str =
     "motion-query <work.json> <asset-root> <start-s> <end-s> <step-s> [--samples]";
 const TRAVEL_QUERY_USAGE: &str =
     "travel-query <work.json> <asset-root> <start-s> <end-s> <step-s> [--samples]";
+const DOOR_QUERY_USAGE: &str = "door-query <work.json> <asset-root> <passage.json> [--samples]";
+const DOOR_QUERY_MAX_SAMPLES: u32 = 1001;
+const DOOR_QUERY_MAX_SUPPORT_WINDOWS_PER_SOLE: usize = 64;
+const DOOR_QUERY_MIN_STEP_S: f64 = 0.001;
 
 const CONTACT_RECHECK_USAGE: &str = "contact-recheck <saved.json> <asset-root> <stance.json> <reference.json> <landing-s> --hand <left|right> --sole <left|right> --support <left|right>";
 const CONTACT_FIT_USAGE: &str = "contact-fit <work.json> <asset-root> <reference.json> <start-s> <end-s> <step-s> --hand <left|right>";
@@ -250,6 +254,13 @@ fn supports_contact_edit(work: &SceneDocument) -> bool {
     work.profile.backend.is_b1_shaped_motion()
         && work.reference_motion.is_some()
         && !work.timeline.is_empty()
+        && (0.001..=100.0).contains(&work.character.scale)
+}
+
+fn supports_door_query(work: &SceneDocument) -> bool {
+    work.profile.id == nvwa_core::B1_CHARACTER_PROFILE_ID
+        && work.profile.backend.b1_asset_version() == Some(B1AssetVersion::V2)
+        && work.reference_motion.is_some()
         && (0.001..=100.0).contains(&work.character.scale)
 }
 
@@ -397,6 +408,7 @@ fn cli_contract(document: &SceneDocument) -> Result<serde_json::Value, CoreError
             "motion-query": ["input.json", "asset_root", "start_s", "end_s", "step_s", "optional_--samples"],
             "contact-query": ["input.json", "asset_root", "start_s", "end_s", "step_s", "optional_--samples"],
             "travel-query": ["input.json", "asset_root", "start_s", "end_s", "step_s", "optional_--samples"],
+            "door-query": ["input.json", "asset_root", "passage.json", "optional_--samples"],
             "reference-pose": ["input.json", "seconds"],
             "apply": ["input.json", "command_or_array.json", "output.json"],
             "save": ["input.json", "output.json"]
@@ -597,6 +609,22 @@ fn cli_contract(document: &SceneDocument) -> Result<serde_json::Value, CoreError
         "target": {"field":"stage.contact_target", "optional":true, "write_command":"set_stage",
                    "example":{"id":"switch-a","position_metres":[0.5,1.62,2.18],"radius_metres":0.015}},
         "usage": CONTACT_QUERY_USAGE, "default_output":"summary", "renderer_required":false
+    });
+    capabilities["door_query"] = serde_json::json!({
+        "available": cfg!(feature = "motion-query"),
+        "work_supported": supports_door_query(document),
+        "usage": DOOR_QUERY_USAGE,
+        "default_output": "summary",
+        "renderer_required": false,
+        "read_only": true,
+        "supported_asset_version": "V2",
+        "supported_display_subdivision_level": 0,
+        "requires_saved_reference_motion": true,
+        "passage_fields": ["x_m", "z_m", "underside_y_m", "step_s", "support_s"],
+        "support_s_fields": ["left", "right"],
+        "max_samples": DOOR_QUERY_MAX_SAMPLES,
+        "max_support_windows_per_sole": DOOR_QUERY_MAX_SUPPORT_WINDOWS_PER_SOLE,
+        "min_step_s": DOOR_QUERY_MIN_STEP_S,
     });
     capabilities["leg_shape"] = leg_shape;
     capabilities["upper_body_shape"] = upper_body_shape;
@@ -857,6 +885,18 @@ fn run(args: &[String]) -> Result<(), CoreError> {
                 "Build nvwa-cli with --features motion-query to query travel",
             ));
         }
+        "door-query" => {
+            if matches!(&args[1..], [flag] if flag == "--help" || flag == "-h") {
+                return respond(DOOR_QUERY_USAGE);
+            }
+            #[cfg(feature = "motion-query")]
+            respond(motion_query::run_door(&args[1..])?)?;
+            #[cfg(not(feature = "motion-query"))]
+            return Err(CoreError::new(
+                "door_query_unavailable",
+                "Build nvwa-cli with --features motion-query to query doorway clearance and sole support",
+            ));
+        }
         "apply" => {
             let document = SceneDocument::from_json(&read(&arg(1)?)?)?;
             let commands_json = read(&arg(2)?)?;
@@ -885,7 +925,7 @@ fn run(args: &[String]) -> Result<(), CoreError> {
         }
         "help" | "--help" | "-h" => {
             respond(
-                "Nvwa offline document CLI\n  new <profile.json> <scene.json>\n  new-b1 <asset-root> <scene.json>\n  new-b1-motion <asset-root> <scene.json>\n  new-character <asset-root> <scene.json> (eight shape parameters)\n  new-character-contour <asset-root> <scene.json> (nine parameters; symmetric cheek fullness, adjoining surfaces may change)\n  new-character-lower-contour <asset-root> <scene.json> (ten parameters; lower-face squaring0..1, exact positive source only, adjacent transitions may change)\n  new-character-waist <asset-root> <scene.json> (eleven parameters, static waist circumference, no appearance/motion)\n  new-character-legs <asset-root> <scene.json> (fifteen parameters; four unitless bilateral leg controls; static only)\n  new-character-upper-body <asset-root> <scene.json> (eighteen parameters; three upper-body shape weights; static only)\n  new-character-hip-contour <asset-root> <scene.json> (twenty parameters; hip depth and buttocks volume weights; static only)\n  new-character-chest-placement <asset-root> <scene.json> (twenty-five parameters; chest spacing and vertical placement weights; static only)\n  new-character-belly-shape <asset-root> <scene.json> (experimental; visual strength 0..1; static only; requires V15 assets not in standard CLI bundle)\n  new-character-hand-size <asset-root> <scene.json> (twenty-five parameters; independent hand size weights; static only)\n  new-character-shoulder-form <asset-root> <scene.json> (twenty-six parameters; bilateral shoulder muscle shape; static only)\n  new-character-forearm-form <asset-root> <scene.json> (twenty-seven parameters; bilateral forearm fullness shape; static only)\n  new-character-upper-arm-muscle <asset-root> <scene.json> (twenty-eight parameters; bilateral upper-arm muscle form; static only)\n  new-character-arm-proportions <asset-root> <scene.json> (twenty-three parameters; arm lengths and wrist circumference weights; static only)\n  new-character-running <asset-root> <scene.json> (finite authored forward running)\n  inspect <scene.json>\n  describe-capabilities <scene.json>\n  validate <scene.json> [asset-root]\n  motion-query <work.json> <asset-root> <start-s> <end-s> <step-s> [--samples] (with the motion-query build feature)\n  contact-fit <work.json> <asset-root> <reference.json> <start-s> <end-s> <step-s> --hand <left|right>\n  contact-recheck <saved.json> <asset-root> <stance.json> <reference.json> <landing-s> --hand <left|right> --sole <left|right> --support <left|right>\n  contact-query <work.json> <asset-root> <start-s> <end-s> <step-s> [--samples] (with the motion-query build feature)\n  travel-query <work.json> <asset-root> <start-s> <end-s> <step-s> [--samples] (with the motion-query build feature)\n  apply <scene.json> <command-or-array.json> <output.json>\n  save <scene.json> <output.json>\nCommands: set_parameters, set_scale, set_timeline, set_stage, set_diagnostic_pose (B1 only), set_appearance (B1 skin/eyes/hair; none on all backends), undo, redo.\nB1 validate requires an explicit asset-root. apply/save edit Work metadata only.\nThis edits files; it does not control a running Studio.",
+                "Nvwa offline document CLI\n  new <profile.json> <scene.json>\n  new-b1 <asset-root> <scene.json>\n  new-b1-motion <asset-root> <scene.json>\n  new-character <asset-root> <scene.json> (eight shape parameters)\n  new-character-contour <asset-root> <scene.json> (nine parameters; symmetric cheek fullness, adjoining surfaces may change)\n  new-character-lower-contour <asset-root> <scene.json> (ten parameters; lower-face squaring0..1, exact positive source only, adjacent transitions may change)\n  new-character-waist <asset-root> <scene.json> (eleven parameters, static waist circumference, no appearance/motion)\n  new-character-legs <asset-root> <scene.json> (fifteen parameters; four unitless bilateral leg controls; static only)\n  new-character-upper-body <asset-root> <scene.json> (eighteen parameters; three upper-body shape weights; static only)\n  new-character-hip-contour <asset-root> <scene.json> (twenty parameters; hip depth and buttocks volume weights; static only)\n  new-character-chest-placement <asset-root> <scene.json> (twenty-five parameters; chest spacing and vertical placement weights; static only)\n  new-character-belly-shape <asset-root> <scene.json> (experimental; visual strength 0..1; static only; requires V15 assets not in standard CLI bundle)\n  new-character-hand-size <asset-root> <scene.json> (twenty-five parameters; independent hand size weights; static only)\n  new-character-shoulder-form <asset-root> <scene.json> (twenty-six parameters; bilateral shoulder muscle shape; static only)\n  new-character-forearm-form <asset-root> <scene.json> (twenty-seven parameters; bilateral forearm fullness shape; static only)\n  new-character-upper-arm-muscle <asset-root> <scene.json> (twenty-eight parameters; bilateral upper-arm muscle form; static only)\n  new-character-arm-proportions <asset-root> <scene.json> (twenty-three parameters; arm lengths and wrist circumference weights; static only)\n  new-character-running <asset-root> <scene.json> (finite authored forward running)\n  inspect <scene.json>\n  describe-capabilities <scene.json>\n  validate <scene.json> [asset-root]\n  motion-query <work.json> <asset-root> <start-s> <end-s> <step-s> [--samples] (with the motion-query build feature)\n  contact-fit <work.json> <asset-root> <reference.json> <start-s> <end-s> <step-s> --hand <left|right>\n  contact-recheck <saved.json> <asset-root> <stance.json> <reference.json> <landing-s> --hand <left|right> --sole <left|right> --support <left|right>\n  contact-query <work.json> <asset-root> <start-s> <end-s> <step-s> [--samples] (with the motion-query build feature)\n  travel-query <work.json> <asset-root> <start-s> <end-s> <step-s> [--samples] (with the motion-query build feature)\n  door-query <work.json> <asset-root> <passage.json> [--samples] (with the motion-query build feature)\n  apply <scene.json> <command-or-array.json> <output.json>\n  save <scene.json> <output.json>\nCommands: set_parameters, set_scale, set_timeline, set_stage, set_diagnostic_pose (B1 only), set_appearance (B1 skin/eyes/hair; none on all backends), undo, redo.\nB1 validate requires an explicit asset-root. apply/save edit Work metadata only.\nThis edits files; it does not control a running Studio.",
             )?;
             respond(
                 "Reference motion: apply set_reference_motion or set_reference_rotation_key; reference-pose <work.json> <seconds> samples the saved motion.",

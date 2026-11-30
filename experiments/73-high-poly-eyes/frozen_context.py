@@ -786,7 +786,7 @@ def pre_cli_level1_file(name):
     fixture = exp / CLI_LEVEL1_FIXTURES / name
     if name in CLI_LEVEL1_CHANGED:
         return fixture
-    for directory in ('pre-contact-target', 'pre-contact-fit'):
+    for directory in ('pre-contact-target', 'pre-contact-fit', 'fixtures/pre-door-query'):
         candidate = exp.parent / '72-b1-admission-controls' / directory / name
         if candidate.is_file():
             return candidate
@@ -1318,6 +1318,7 @@ INTEGRATION_CONTEXT_ID = 'b1-chest-v10-with-v14-cli-level1-integration-candidate
 CONTACT_HELPER_SHA = '90694e718731d255d1dd07c87c6d7220f21bef33ffab572eb216f552b3f5e7b5'
 FIT_HELPER_SHA = 'a29c145d9c2f0f17c17aa3996da996fb650059d5538e4f7e3158d754fc2ada44'
 FIT_BOOTSTRAP_SHA = '78af4b16327ac3c1e7952d45de96baa501cddebee38bd7c10a5c460ddaabf07b'
+DOOR_MANIFEST_SHA = '4aa7ec1417890e34cc99df6d13883aea1cd3c9794782a452836dfc722b3db158'
 TRAVEL_HELPER_SHA = '081847e1a9ebedfca49d0a34dcb1e27008116b8fe745552210dd165a011decc1'
 CONTACT_INTEGRATION_SHA = 'bf39b7c512809299510796adc836cc2084a22d801bfe974810317eb480f67181'
 
@@ -1348,13 +1349,32 @@ def integration_source_context(exp, cpu, root):
     fit_path = contact_path.with_name('contact_fit_source_context.py')
     fit = authenticated_module(fit_path, FIT_HELPER_SHA, bootstrap.fit_bytes(fit_path.parent))
     contact_fit = fit.present(root, exp.parent / '72-b1-admission-controls', v15_present, contact_target, travel)
-    if contact_target or contact_fit:
+    door_markers = (
+        'crates/nvwa-cli/src/motion_query/door_query.rs',
+        'crates/nvwa-runtime/src/b1/door_measurement.rs',
+    )
+    control_exp = exp.parent / '72-b1-admission-controls'
+    # Historical probes can copy current controls into their own test tree.
+    if v15_present or control_exp.resolve() == fit.EXP or root / fit.EXP72 != control_exp:
+        door_markers += (
+            f'{fit.EXP72}/input-context-door-query-v1.json',
+            f'{fit.EXP72}/door_query_source_context.py',
+            f'{fit.EXP72}/test_door_query_context.py',
+        )
+    door_query = any((root / name).exists() or (root / name).is_symlink() for name in door_markers)
+    if contact_target or contact_fit or door_query:
         integration = authenticated_module(regular_file(exp, '../72-b1-admission-controls/integration_context.py'), CONTACT_INTEGRATION_SHA)
     else:
         spec = importlib.util.spec_from_file_location('nvwa_integration_context73', exp.parent / '72-b1-admission-controls/integration_context.py')
         integration = importlib.util.module_from_spec(spec); spec.loader.exec_module(integration)
-    if v15_present or travel_query or contact_target or contact_fit:
+    if v15_present or travel_query or contact_target or contact_fit or door_query:
         _, previous = integration.expected(cli_level1_source_context(exp, cpu), chest_source_context(exp, cpu), '73')
+        if door_query:
+            policy = regular_file(release, '../72-b1-admission-controls/input-context-door-query-v1.json').read_bytes()
+            require(hashlib.sha256(policy).hexdigest() == DOOR_MANIFEST_SHA, 'door-query release manifest identity')
+            door_path = regular_file(release, '../72-b1-admission-controls/door_query_source_context.py')
+            door = authenticated_module(door_path, json.loads(policy)['after'][f'{fit.EXP72}/{door_path.name}']['sha256'])
+            return door.verify(root, travel, contact, fit, previous, policy)
         if contact_fit:
             return fit.verify(root, travel, contact, previous)
         if contact_target:

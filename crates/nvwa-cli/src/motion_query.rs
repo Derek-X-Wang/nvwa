@@ -427,8 +427,10 @@ fn finite_time(text: &str, code: &str) -> Result<f64, CoreError> {
 
 mod contact_fit;
 mod contact_recheck;
+mod door_query;
 
 pub(super) use contact_recheck::run as run_contact_recheck;
+pub(super) use door_query::run as run_door;
 
 pub(super) fn run_contact_fit(args: &[String]) -> Result<Value, CoreError> {
     let [work, assets, reference, start, end, step, flag, hand] = args else {
