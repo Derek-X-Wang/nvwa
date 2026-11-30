@@ -1,0 +1,250 @@
+{
+  "after": {
+    "Cargo.lock": {
+      "bytes": 145856,
+      "sha256": "07a3a983786e46b18b19d4abeea8a9833879fc4f43cec4a9f0037fb43ca95217"
+    },
+    "crates/nvwa-cli/Cargo.toml": {
+      "bytes": 642,
+      "sha256": "174e8bc6baa7e9758cac2352a08e78cebb51eaa0b4d0c4b16235e58e7a6908f9"
+    },
+    "crates/nvwa-cli/src/main.rs": {
+      "bytes": 60041,
+      "sha256": "0972f097a276989afe75450f5ec54d0c9832226202f188ea40e7022821ff00c0"
+    },
+    "crates/nvwa-cli/src/motion_query.rs": {
+      "bytes": 19714,
+      "sha256": "1a1b60211c39f9310f4865876bdf251fb1c6b70a817fca3cbb94408dd4b2097b"
+    },
+    "crates/nvwa-cli/src/motion_query/door_query.rs": {
+      "bytes": 16951,
+      "sha256": "2faaf7fef2c5cdb5b6a8b63bf3476acd505d1a916ffa5d0f5f88f4d07a5505c5"
+    },
+    "crates/nvwa-cli/tests/reference_motion.rs": {
+      "bytes": 7363,
+      "sha256": "133b64091209a7e5998f551d19951d0c111dd8006b976fba244a0993085da4ff"
+    },
+    "crates/nvwa-runtime/src/b1.rs": {
+      "bytes": 273048,
+      "sha256": "faf8e33ed623fc52b116e79c4e13687e199a378c132edc181c4b3ccec3017ecc"
+    },
+    "crates/nvwa-runtime/src/b1/door_measurement.rs": {
+      "bytes": 7875,
+      "sha256": "4f7e0b7892cfb50d8570d8fccb65078e259a3924dfb100d5f1ba9f8ac96067e7"
+    },
+    "crates/nvwa-runtime/src/b1/foot_clearance.rs": {
+      "bytes": 5168,
+      "sha256": "c2021c1f2fcfe3639c4624fb1d7e577715a2be91cc456b1f12c7f27486dbb8c0"
+    },
+    "crates/nvwa-runtime/src/b1/sole_measurement.rs": {
+      "bytes": 11469,
+      "sha256": "6c19269e46a929520518c011d53701b23bde186a12fcbe5e5e6f2e8c19955157"
+    },
+    "crates/nvwa-runtime/src/lib.rs": {
+      "bytes": 86492,
+      "sha256": "00bd88a677131a1ffbed4fe4fc2e6c459758bcf40fc97f4dd616aa67d396ff90"
+    },
+    "docs/CLI-SUPPORT.md": {
+      "bytes": 21971,
+      "sha256": "e08675e0733cc4dd935e78564210645627eaf1b4577bfc3ce0c4807423c22e76"
+    },
+    "experiments/72-b1-admission-controls/door_query_source_context.py": {
+      "bytes": 4019,
+      "sha256": "a14ed3603cfb681e724f0487b08a66543e10a63402328734523d95e23deeba60"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/Cargo.lock": {
+      "bytes": 145846,
+      "sha256": "a031f2304f3698e4050bcda4943ed32d4463316cdd4fbc146ab0c4cc9f02afac"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-cli/Cargo.toml": {
+      "bytes": 583,
+      "sha256": "a287570d54d67c98acae1278c2c8685972dba1c2935bf625ca4a4f362aa4f5b9"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-cli/src/main.rs": {
+      "bytes": 58018,
+      "sha256": "4c33520ea950bfc4d4b892d370e9335bdf9531b8460d3e7e02060a797f938b0b"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-cli/src/motion_query.rs": {
+      "bytes": 19654,
+      "sha256": "5926da895e55cb8ab84a3b0f953e056a6e100f2707ecc01c8ec35afac5460272"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-cli/tests/reference_motion.rs": {
+      "bytes": 5012,
+      "sha256": "bbcae96ecf44421d0e59c40fdd683886d75a6f39edae99913bc0f19b8afd736d"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-runtime/src/b1.rs": {
+      "bytes": 271338,
+      "sha256": "ae74c249a49e94ad797d68664af176c0e23c2736de868b53a2c80746c8dfc15e"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-runtime/src/b1/foot_clearance.rs": {
+      "bytes": 6105,
+      "sha256": "ba94bd9ed60f3612882e96f85068b9347ebb57b6d379219e1d1ad58bf36f0a36"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-runtime/src/b1/sole_measurement.rs": {
+      "bytes": 11458,
+      "sha256": "967c16f95c0d94cfa99665b1799579a0fa9f8b9f21b6f36449f412f88991f82f"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-runtime/src/lib.rs": {
+      "bytes": 86452,
+      "sha256": "837838f3b908fb398d1ac56b9c036851ba393c7e0f3ab8f5ec705b42645285f2"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/docs/CLI-SUPPORT.md": {
+      "bytes": 19639,
+      "sha256": "04624a076847540409f2d28ec781708face09022eafe41aa9bf378e93bc56c23"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/72-b1-admission-controls/run.py": {
+      "bytes": 126587,
+      "sha256": "99809c54b67f652edd7d115023f4a656898bde942c2f90de5c9539ee20ad93b0"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/72-b1-admission-controls/test_contact_fit_context.py": {
+      "bytes": 9523,
+      "sha256": "9a4768cfa88354269bc23b1924d07af5a6a96500baae820fab115791939415a1"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/72-b1-admission-controls/test_contact_target_context.py": {
+      "bytes": 9407,
+      "sha256": "ae883e0103746874f0dae19762ad3972f3f17b87102605182d5345eef91b950f"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/73-high-poly-eyes/build.py": {
+      "bytes": 5396,
+      "sha256": "cdf10ac23b1a9e13e60ece6be008fa8afec4a85f531047d06c3cfc7f9b71532d"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/73-high-poly-eyes/frozen_context.py": {
+      "bytes": 85217,
+      "sha256": "176e6316862cc4179eb42ac900a6b43225527bff87c24cd4d200331515114755"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/scripts/check-v15-history.py": {
+      "bytes": 24856,
+      "sha256": "4a4633964b6a13dd059064cccdd50de57bdf14f132dfcb06de48fcf0581cb966"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/scripts/check-v15-live73.py": {
+      "bytes": 771,
+      "sha256": "8d9957fd7a9347b0c7757c65a2e880020b8c112c31504405957f960746265ade"
+    },
+    "experiments/72-b1-admission-controls/run.py": {
+      "bytes": 127967,
+      "template_sha256": "f0f7bf059ac72574acd1b38cf3c7aff80e1f550819ce366971ac05f984b83c2b"
+    },
+    "experiments/72-b1-admission-controls/test_contact_fit_context.py": {
+      "bytes": 9811,
+      "sha256": "de7f2ba14d02757cdef43f94d562a91e199453b2c1bcf816c3524d552695cff0"
+    },
+    "experiments/72-b1-admission-controls/test_contact_target_context.py": {
+      "bytes": 10700,
+      "sha256": "0850c693a4d01457893b69805e047ad63b8c0ee5e28140707503e9d16162afe6"
+    },
+    "experiments/72-b1-admission-controls/test_door_query_context.py": {
+      "bytes": 4414,
+      "sha256": "440d1b219c334e2fdebaf72f41574a7089ea0d739fc0d0d0c2383cd446ca1a9d"
+    },
+    "experiments/73-high-poly-eyes/build.py": {
+      "bytes": 5646,
+      "sha256": "03c959ad52f5335ab3bc6a204967e684a6a2cd66546fcf2cd2af720fd336b580"
+    },
+    "experiments/73-high-poly-eyes/frozen_context.py": {
+      "bytes": 86602,
+      "template_sha256": "3fbd6c880e99cf0c799991ac4496829fd14c84600d26d6fd32eafa3ba4758eeb"
+    },
+    "scripts/check-v15-history.py": {
+      "bytes": 27408,
+      "template_sha256": "dbfee12d3e3959c3c73d1fb1b22227b331e31cfa97903929f2de3ca06f29de7c"
+    },
+    "scripts/check-v15-live73.py": {
+      "bytes": 768,
+      "sha256": "1332d011a3b86c683470ebb24b64d80592141ae87cacaf354b6c8c69ea026d9a"
+    }
+  },
+  "before": {
+    "Cargo.lock": {
+      "bytes": 145846,
+      "sha256": "a031f2304f3698e4050bcda4943ed32d4463316cdd4fbc146ab0c4cc9f02afac"
+    },
+    "crates/nvwa-cli/Cargo.toml": {
+      "bytes": 583,
+      "sha256": "a287570d54d67c98acae1278c2c8685972dba1c2935bf625ca4a4f362aa4f5b9"
+    },
+    "crates/nvwa-cli/src/main.rs": {
+      "bytes": 58018,
+      "sha256": "4c33520ea950bfc4d4b892d370e9335bdf9531b8460d3e7e02060a797f938b0b"
+    },
+    "crates/nvwa-cli/src/motion_query.rs": {
+      "bytes": 19654,
+      "sha256": "5926da895e55cb8ab84a3b0f953e056a6e100f2707ecc01c8ec35afac5460272"
+    },
+    "crates/nvwa-cli/src/motion_query/door_query.rs": null,
+    "crates/nvwa-cli/tests/reference_motion.rs": {
+      "bytes": 5012,
+      "sha256": "bbcae96ecf44421d0e59c40fdd683886d75a6f39edae99913bc0f19b8afd736d"
+    },
+    "crates/nvwa-runtime/src/b1.rs": {
+      "bytes": 271338,
+      "sha256": "ae74c249a49e94ad797d68664af176c0e23c2736de868b53a2c80746c8dfc15e"
+    },
+    "crates/nvwa-runtime/src/b1/door_measurement.rs": null,
+    "crates/nvwa-runtime/src/b1/foot_clearance.rs": {
+      "bytes": 6105,
+      "sha256": "ba94bd9ed60f3612882e96f85068b9347ebb57b6d379219e1d1ad58bf36f0a36"
+    },
+    "crates/nvwa-runtime/src/b1/sole_measurement.rs": {
+      "bytes": 11458,
+      "sha256": "967c16f95c0d94cfa99665b1799579a0fa9f8b9f21b6f36449f412f88991f82f"
+    },
+    "crates/nvwa-runtime/src/lib.rs": {
+      "bytes": 86452,
+      "sha256": "837838f3b908fb398d1ac56b9c036851ba393c7e0f3ab8f5ec705b42645285f2"
+    },
+    "docs/CLI-SUPPORT.md": {
+      "bytes": 19639,
+      "sha256": "04624a076847540409f2d28ec781708face09022eafe41aa9bf378e93bc56c23"
+    },
+    "experiments/72-b1-admission-controls/door_query_source_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/Cargo.lock": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-cli/Cargo.toml": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-cli/src/main.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-cli/src/motion_query.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-cli/tests/reference_motion.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-runtime/src/b1.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-runtime/src/b1/foot_clearance.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-runtime/src/b1/sole_measurement.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/crates/nvwa-runtime/src/lib.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/docs/CLI-SUPPORT.md": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/72-b1-admission-controls/run.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/72-b1-admission-controls/test_contact_fit_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/72-b1-admission-controls/test_contact_target_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/73-high-poly-eyes/build.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/experiments/73-high-poly-eyes/frozen_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/scripts/check-v15-history.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-door-query/scripts/check-v15-live73.py": null,
+    "experiments/72-b1-admission-controls/run.py": {
+      "bytes": 126587,
+      "sha256": "99809c54b67f652edd7d115023f4a656898bde942c2f90de5c9539ee20ad93b0"
+    },
+    "experiments/72-b1-admission-controls/test_contact_fit_context.py": {
+      "bytes": 9523,
+      "sha256": "9a4768cfa88354269bc23b1924d07af5a6a96500baae820fab115791939415a1"
+    },
+    "experiments/72-b1-admission-controls/test_contact_target_context.py": {
+      "bytes": 9407,
+      "sha256": "ae883e0103746874f0dae19762ad3972f3f17b87102605182d5345eef91b950f"
+    },
+    "experiments/72-b1-admission-controls/test_door_query_context.py": null,
+    "experiments/73-high-poly-eyes/build.py": {
+      "bytes": 5396,
+      "sha256": "cdf10ac23b1a9e13e60ece6be008fa8afec4a85f531047d06c3cfc7f9b71532d"
+    },
+    "experiments/73-high-poly-eyes/frozen_context.py": {
+      "bytes": 85217,
+      "sha256": "176e6316862cc4179eb42ac900a6b43225527bff87c24cd4d200331515114755"
+    },
+    "scripts/check-v15-history.py": {
+      "bytes": 24856,
+      "sha256": "4a4633964b6a13dd059064cccdd50de57bdf14f132dfcb06de48fcf0581cb966"
+    },
+    "scripts/check-v15-live73.py": {
+      "bytes": 771,
+      "sha256": "8d9957fd7a9347b0c7757c65a2e880020b8c112c31504405957f960746265ade"
+    }
+  },
+  "format": "nvwa-door-query-source-context-v1",
+  "predecessor_commit": "49c72c64db80d1df55ea632598e7cf701adadb69",
+  "predecessor_context": "nvwa-contact-fit-source-context-v1"
+}

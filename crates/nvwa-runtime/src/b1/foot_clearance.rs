@@ -1,8 +1,7 @@
-use super::{PublishedBinding, Session, published_motion_frame};
-use bevy::{
-    mesh::{Indices, VertexAttributeValues},
-    prelude::*,
+use super::{
+    PublishedBinding, PublishedSurface, Session, published_motion_frame, published_surface,
 };
+use bevy::prelude::*;
 use humentity::prelude::ObjVertsAsset;
 use serde_json::{Value, json};
 
@@ -65,20 +64,22 @@ pub(super) const RIGHT: &[(u16, u16)] = &[
 ];
 
 pub(super) struct PublishedBody<'a> {
-    positions: &'a [[f32; 3]],
-    indices: &'a Indices,
+    pub(super) surface: PublishedSurface<'a>,
     sources: &'a [u16],
     pub(super) source_vertices: &'a Handle<ObjVertsAsset>,
-    transform: Mat4,
 }
 
 impl PublishedBody<'_> {
     pub(super) fn point(&self, index: usize) -> Result<Vec3, String> {
         let local = self
+            .surface
             .positions
             .get(index)
             .ok_or("Published B1 foot vertex absent")?;
-        let stage = self.transform.transform_point3(Vec3::from_array(*local));
+        let stage = self
+            .surface
+            .transform
+            .transform_point3(Vec3::from_array(*local));
         if !stage.is_finite() {
             return Err("Published B1 foot vertex is not finite in stage space".into());
         }
@@ -93,7 +94,7 @@ impl PublishedBody<'_> {
             .find(|bone| bone.name == name)
             .ok_or("B1 published foot-query rig landmark absent")?;
         let point = Mat4::from_cols_array(&bone.posed).w_axis.truncate();
-        let stage = self.transform.transform_point3(point);
+        let stage = self.surface.transform.transform_point3(point);
         if !stage.is_finite() {
             return Err("B1 published rig landmark is not finite in stage space".into());
         }
@@ -104,7 +105,7 @@ impl PublishedBody<'_> {
         // The approved base.obj body's source IDs precede the joint helper vertices.
         // Use the first visible display vertex for each ID to count UV seams once.
         let mut visible = vec![None; 13380];
-        for i in self.indices.iter() {
+        for &i in self.surface.indices {
             let source = *self.sources.get(i).ok_or("Published B1 source ID absent")?;
             let slot = visible
                 .get_mut(usize::from(source))
@@ -125,38 +126,10 @@ pub(super) fn published_body<'a>(
         .iter()
         .position(|part| part.name == "body")
         .ok_or("Published B1 body is absent")?;
-    let entity = active.displays[body];
-    let handle = &world
-        .get::<Mesh3d>(entity)
-        .ok_or("B1 body display absent")?
-        .0;
-    let meshes = world.resource::<Assets<Mesh>>();
-    let mesh = meshes.get(handle).ok_or("B1 body mesh absent")?;
-    let Some(VertexAttributeValues::Float32x3(positions)) =
-        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-    else {
-        return Err("Published body positions absent".into());
-    };
-    let transform = world
-        .get::<GlobalTransform>(entity)
-        .ok_or("B1 body transform absent")?
-        .to_matrix();
-    if binding.display_transforms.get(body) != Some(&transform.to_cols_array()) {
-        return Err("B1 body transform differs from publication".into());
-    }
-    let indices = mesh.indices().ok_or("B1 body indices absent")?;
-    if !indices
-        .iter()
-        .eq(active.display_indices[body].iter().copied())
-    {
-        return Err("B1 body triangles differ from publication".into());
-    }
     Ok(PublishedBody {
-        positions,
-        indices,
+        surface: published_surface(world, active, binding, body)?,
         sources: &active.source_ids[body],
         source_vertices: &active.parts[body].source_vertices,
-        transform,
     })
 }
 
@@ -166,7 +139,7 @@ pub fn b1_foot_clearance(world: &World) -> Result<Value, String> {
     let body = published_body(world, active, binding)?;
     let mut left = f32::INFINITY;
     let mut right = f32::INFINITY;
-    for i in body.indices.iter() {
+    for &i in body.surface.indices {
         let id = *body.sources.get(i).ok_or("Published B1 source ID absent")?;
         let minimum = if LEFT.iter().any(|&(lo, hi)| (lo..=hi).contains(&id)) {
             &mut left

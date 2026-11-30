@@ -19,12 +19,17 @@ EXP72 = "experiments/72-b1-admission-controls"
 EXP73 = "experiments/73-high-poly-eyes"
 CONTEXT_MANIFEST = EXP72 + "/input-context-v15-experimental-v1.json"
 FIT_CONTEXT = "nvwa-contact-fit-source-context-v1"
+DOOR_CONTEXT = "nvwa-door-query-source-context-v1"
+DOOR_MANIFEST = EXP72 + "/input-context-door-query-v1.json"
+DOOR_HELPER = EXP72 + "/door_query_source_context.py"
+DOOR_RETAINED = EXP72 + "/fixtures/pre-door-query"
 FIT_MANIFEST = EXP72 + "/input-context-contact-fit-v1.json"
 CONTACT_MANIFEST = EXP72 + "/input-context-contact-target-v1.json"
 TRAVEL_MANIFEST = EXP72 + "/input-context-travel-query-v1.json"
 NEW_CONTEXT_CONTROLS = {CONTEXT_MANIFEST, EXP72 + "/v15_source_context.py",
                         TRAVEL_MANIFEST, EXP72 + "/travel_query_source_context.py",
                         CONTACT_MANIFEST, EXP72 + "/contact_target_source_context.py",
+                        DOOR_MANIFEST,
                         FIT_MANIFEST, EXP72 + "/contact_fit_source_context.py", EXP72 + "/contact_fit_bootstrap.py"}
 EXPERIMENT_BUILD_OUTPUTS = {"target", "__pycache__", ".work"}
 STDLIB_CACHE_HELPER = "scripts/ci-v15-stdlib-cache.py"
@@ -243,6 +248,20 @@ def replay_pin(live, name, path, *, predecessor=False):
     return {'bytes': len(raw), 'template_sha256': hashlib.sha256(canonical).hexdigest()}
 
 
+DOOR_MANIFEST_SHA = '4aa7ec1417890e34cc99df6d13883aea1cd3c9794782a452836dfc722b3db158'
+DOOR_ENTRY_POINTS = {EXP72 + '/run.py', EXP73 + '/frozen_context.py', 'scripts/check-v15-history.py'}
+
+
+def door_pin(name, path):
+    if name not in DOOR_ENTRY_POINTS:
+        return source_pin(path)
+    raw = path.read_bytes()
+    literal = b"DOOR_MANIFEST_SHA = '" + DOOR_MANIFEST_SHA.encode('ascii') + b"'\n"
+    need(raw.count(literal) == 1, 'door-query manifest binding: ' + name)
+    canonical = raw.replace(literal, b"DOOR_MANIFEST_SHA = '" + b'0' * 64 + b"'\n")
+    return {'bytes': len(raw), 'template_sha256': hashlib.sha256(canonical).hexdigest()}
+
+
 def protected_experiments(live, dest):
     # The live gate authenticates the manifests before replay. Compose their
     # exact deltas to compare the successor directly with the isolated #154 tree.
@@ -275,6 +294,18 @@ def protected_experiments(live, dest):
             need(after[name] == fit_before[name], "contact-fit predecessor pin mismatch: " + name)
     before = fit_before | before
     after = after | fit_after
+    door = json.loads((live / DOOR_MANIFEST).read_bytes())
+    door_before, door_after = door['before'], door['after']
+    need(door_before.keys() == door_after.keys(), 'malformed door-query replay delta')
+    for name in after.keys() & door_before.keys():
+        prior = live / DOOR_RETAINED / name
+        if after[name] and 'template_sha256' in after[name]:
+            need(replay_pin(live, name, prior) == after[name]
+                 and source_pin(prior) == door_before[name], 'door-query predecessor selector mismatch: ' + name)
+        else:
+            need(after[name] == door_before[name], 'door-query predecessor pin mismatch: ' + name)
+    before = door_before | before
+    after = after | door_after
     additions = {}
     for exp in (EXP72, EXP73):
         old, directories = experiment_files(dest, exp)
@@ -293,7 +324,8 @@ def protected_experiments(live, dest):
             new_path, executable = candidate[name]
             need(executable == old_executable, "changed protected experiment mode: " + name)
             if name in before:
-                need(before[name] == source_pin(old_path) and after[name] == replay_pin(live, name, new_path),
+                pin = door_pin(name, new_path) if name in door_after else replay_pin(live, name, new_path)
+                need(before[name] == source_pin(old_path) and after[name] == pin,
                      "experiment before/after mismatch: " + name)
             else:
                 need(old_path.read_bytes() == new_path.read_bytes(),
@@ -317,7 +349,7 @@ FIT_MANIFEST_SHA = 'cea1fc008f19d402eb3216f6a6ebe5316974a5a54f9b69ab7fdaf029cdc7
 FIT_BOOTSTRAP_SHA = '78af4b16327ac3c1e7952d45de96baa501cddebee38bd7c10a5c460ddaabf07b'
 
 
-def check_contact_bootstrap(live):
+def check_contact_bootstrap(live, *, entries=None):
     from types import ModuleType
     exp = live / EXP72
 
@@ -342,13 +374,27 @@ def check_contact_bootstrap(live):
     policy = json.loads((live / FIT_MANIFEST).read_bytes())
     for name in ('scripts/check-v15-history.py', 'scripts/check-v15-live73.py',
                  EXP72 + '/run.py', EXP73 + '/frozen_context.py'):
-        path = live / name
-        need(path.is_file() and not path.is_symlink() and policy['after'][name] == replay_pin(live, name, path),
+        path = (live if entries is None else entries) / name
+        need(path.resolve() == path and path.is_file() and policy['after'][name] == replay_pin(live, name, path),
              'unverified contact-fit entry point before replay: ' + name)
 
 
+def check_door_bootstrap(live):
+    # Authenticate entry points before they execute candidate code; preserve the
+    # prior independent preflight against the exact retained contact-fit entry points.
+    check_contact_bootstrap(live, entries=live / DOOR_RETAINED)
+    manifest = live / DOOR_MANIFEST
+    need(manifest.resolve() == manifest and manifest.is_file()
+         and source_pin(manifest)['sha256'] == DOOR_MANIFEST_SHA, 'door-query release manifest identity')
+    policy = json.loads(manifest.read_bytes())
+    for name in DOOR_ENTRY_POINTS | {DOOR_HELPER, 'scripts/check-v15-live73.py'}:
+        path = live / name
+        need(path.resolve() == path and path.is_file() and policy['after'][name] == door_pin(name, path),
+             'unverified door-query entry point before replay: ' + name)
+
+
 def current_context(live, flags, exp, bytecode):
-    check_contact_bootstrap(live)
+    check_door_bootstrap(live)
     if exp == EXP72:
         command = [sys.executable, "-B", *flags, f"{exp}/run.py", "--check-inputs"]
         field = "checked_input_context"
@@ -363,9 +409,9 @@ def current_context(live, flags, exp, bytecode):
     obj = json.loads(run.stdout)
     if field:
         obj = obj[field]
-    need(obj["id"] == FIT_CONTEXT,
+    need(obj["id"] == DOOR_CONTEXT,
          f"live source gate selected wrong context ({exp})")
-    print(f"Live contact-fit context: {exp}, {len(obj['files']) if field else obj['files']} pins", flush=True)
+    print(f"Live door-query context: {exp}, {len(obj['files']) if field else obj['files']} pins", flush=True)
 
 
 def planned(live_ids, old_ids, historical):

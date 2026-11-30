@@ -9,6 +9,7 @@ import unittest
 
 import contact_fit_source_context as fit
 import contact_target_source_context as contact
+import door_query_source_context as door
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -36,9 +37,39 @@ def gates(root):
             lambda target: f.integration_source_context(eye, cpu, target))
 
 
+def source_names(root, receipts):
+    first, second = receipts
+    names = set(first['files']) | second[1].keys()
+    for directory in (contact.EXP72, contact.EXP73):
+        for path in (root / directory).rglob('*'):
+            relative = path.relative_to(root)
+            if not {'target', '.work', '__pycache__'}.intersection(relative.parts) and path.is_file():
+                names.add(relative.as_posix())
+    return names
+
+
+def link_contact_fit_source(destination, receipts):
+    names = source_names(ROOT, receipts) - door.ADDED - {door.MANIFEST}
+    for name in names:
+        source = ROOT / door.RETAINED / name if name in door.CHANGED else ROOT / name
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.link(source, target)
+
+
 def source_tree(destination, *, predecessor, contact_root=None):
     """Materialize the two selectors' files without copying build outputs or downloading history."""
-    base = ROOT if contact_root is None else contact_root
+    if contact_root is None:
+        # Rewind the door cohort first, then apply the original contact deltas.
+        with tempfile.TemporaryDirectory(prefix='nvwa-contact-fit-') as temp:
+            base = Path(temp).resolve()
+            link_contact_fit_source(base, [gate(ROOT) for gate in gates(ROOT)])
+            _source_tree(destination, predecessor, base, rewind_fit=True)
+    else:
+        _source_tree(destination, predecessor, contact_root, rewind_fit=False)
+
+
+def _source_tree(destination, predecessor, base, *, rewind_fit):
     first, second = gates(base)
     names = set(first(base)['files']) | second(base)[1].keys()
     for directory in (contact.EXP72, contact.EXP73):
@@ -50,13 +81,13 @@ def source_tree(destination, *, predecessor, contact_root=None):
         for directory in ('src', 'tests'):
             for path in (base / 'crates' / crate / directory).rglob('*.rs'):
                 names.add(path.relative_to(base).as_posix())
-    if contact_root is None:
+    if rewind_fit:
         names -= fit.ADDED | {fit.HELPER, fit.MANIFEST}
     if predecessor:
         names -= contact.ADDED | {contact.HELPER, contact.MANIFEST}
     for name in names:
         retained = contact.FIXTURE_PATH + name if predecessor and name in contact.CHANGED else name
-        if contact_root is None and retained in fit.CHANGED:
+        if rewind_fit and retained in fit.CHANGED:
             retained = fit.FIXTURE_PATH + retained
         source = base / retained
         dest = destination / name

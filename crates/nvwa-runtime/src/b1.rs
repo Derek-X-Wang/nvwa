@@ -1,12 +1,14 @@
 //! Production bridge for the admitted, bounded B1 CPU character.
 //! Raw bytes are authenticated once per explicit Open and typed loaders consume
 //! an immutable in-memory copy, never a second read of the original source.
+mod door_measurement;
 mod foot_clearance;
 #[path = "b1_level1_display.rs"]
 mod level1_display;
 #[path = "b1_level1_geometry.rs"]
 mod level1_geometry;
 mod sole_measurement;
+pub use door_measurement::{B1DoorMeasurement, b1_door_measurement};
 pub use foot_clearance::b1_foot_clearance;
 pub use level1_display::{B1DisplaySubdivision, B1DisplaySubdivisionStatus};
 pub use sole_measurement::{B1SoleMeasurement, b1_sole_and_pelvis_measurements};
@@ -6480,6 +6482,56 @@ fn published_motion_frame(
         .as_ref()
         .ok_or("published motion sample absent")?;
     Ok((active, doc, sample, binding))
+}
+
+struct PublishedSurface<'a> {
+    positions: &'a [[f32; 3]],
+    indices: &'a [usize],
+    transform: Mat4,
+}
+
+fn published_surface<'a>(
+    world: &'a World,
+    active: &'a Session,
+    binding: &PublishedBinding,
+    index: usize,
+) -> Result<PublishedSurface<'a>, String> {
+    use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
+    let name = active.parts[index].name;
+    let entity = active.displays[index];
+    let handle = &world
+        .get::<Mesh3d>(entity)
+        .ok_or_else(|| format!("B1 {name} display absent"))?
+        .0;
+    let mesh = world
+        .resource::<Assets<Mesh>>()
+        .get(handle)
+        .ok_or_else(|| format!("B1 {name} mesh absent"))?;
+    let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        return Err(format!("Published B1 {name} positions absent"));
+    };
+    let transform = world
+        .get::<GlobalTransform>(entity)
+        .ok_or_else(|| format!("B1 {name} transform absent"))?
+        .to_matrix();
+    if binding.display_transforms.get(index) != Some(&transform.to_cols_array()) {
+        return Err(format!("B1 {name} transform differs from publication"));
+    }
+    let indices = &active.display_indices[index];
+    if mesh.primitive_topology() != PrimitiveTopology::TriangleList
+        || !mesh
+            .indices()
+            .is_some_and(|uploaded| uploaded.iter().eq(indices.iter().copied()))
+    {
+        return Err(format!("B1 {name} triangles differ from publication"));
+    }
+    Ok(PublishedSurface {
+        positions,
+        indices,
+        transform,
+    })
 }
 
 // One validated view of the published production geometry. QA and CPU export

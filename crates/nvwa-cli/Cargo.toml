@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-motion-query = ["dep:bevy", "dep:nvwa-runtime"]
+motion-query = ["dep:bevy", "dep:nvwa-runtime", "dep:serde"]
 default = []
 cpu-render = ["dep:nvwa-runtime", "nvwa-runtime/cpu-render", "dep:png", "dep:sha2"]
 
@@ -13,6 +13,7 @@ cpu-render = ["dep:nvwa-runtime", "nvwa-runtime/cpu-render", "dep:png", "dep:sha
 bevy = { workspace = true, optional = true }
 nvwa-core.workspace = true
 nvwa-runtime = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 serde_json.workspace = true
 png = { version = "=0.18.1", optional = true }
 sha2 = { workspace = true, optional = true }

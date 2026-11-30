@@ -18,6 +18,7 @@ The CLI supports these local operations:
 | `validate` | Check a Work and optional GLB assets; B1 requires the explicit root and authenticates every payload of the selected body and appearance manifests, including roles that are off. |
 | `motion-query` | Sample foot clearance and clip boundaries in a finite B1 rehearsal Work. Requires the `motion-query` build feature. |
 | `contact-query` | Sample the running character’s left index fingertip against a named sphere saved in the Work. Requires the `motion-query` build feature. |
+| `door-query` | Find when the posed body or garment touches a lintel and how far either planted foot slides during the same sampled motion. |
 | `contact-fit` | Use the character's own joint response to propose a local edit that restores fingertip contact with a saved target. |
 | `contact-recheck` | Reopen a saved edit, compare the selected sole with its stance, and measure press and release timing against the reference. |
 | `travel-query` | Measure body and garment displacement in stage coordinates for a finite B1 running Work. Requires the `motion-query` build feature. |
@@ -62,6 +63,50 @@ repeat the query at the same range and step. Review the final candidate in
 normal playback and take screenshots where a specific visual detail needs
 inspection. See the [short dance comparison](evidence/motion-query/RESULTS.md)
 for the measured workflow and its limits.
+
+## Check a low doorway and planted feet
+
+Build with `cargo build --locked -p nvwa-cli --features motion-query`. Start
+with a saved B1 V2 reference motion. Describe the fixed lintel in stage
+metres (+Y up, +Z forward) and each foot’s intended support intervals in
+seconds. For example, this passage specifies two planting intervals per foot:
+
+```json
+{
+  "x_m": [-0.6, 0.6], "z_m": [0.3, 0.4], "underside_y_m": 1.55,
+  "step_s": 0.01,
+  "support_s": {"left": [[0, 0.5], [1.1, 2]], "right": [[0.45, 1.2], [1.8, 2]]}
+}
+```
+
+Use the actual planting times in your Work, including double support. Run
+the same read-only query on the direct transfer and the separately saved edit:
+
+```sh
+target/debug/nvwa-cli door-query direct.nvwa.json assets passage.json > before.json
+target/debug/nvwa-cli door-query revised.nvwa.json assets passage.json > after.json
+```
+
+Read `clearance.collision_s` for the first and last colliding samples of each
+interval. `worst_clearance_cm` is the signed gap from the highest posed body
+or garment triangle inside the lintel footprint to its underside. Zero means
+touch. `minimum_extra_lowering_cm` gives the vertical deficit at the worst
+sample. Choose a positive margin, edit the motion, and measure the saved result
+again. Knee rotation, pose and scale affect how far a joint edit moves the surface.
+
+For each foot, `support_windows[].max_horizontal_pairwise_cm` measures the
+largest horizontal distance between any two sampled positions of the same sole
+patch in that window. It detects a foot that slides away and comes back.
+Check `below_floor_s` over the whole clip and `above_near_floor_s` during each
+plant. The floor thresholds are −0.05 cm and +0.5 cm. Use `--samples` to see
+per-frame clearance and both feet. Each receipt identifies the Work and the
+passage by SHA-256.
+
+The query samples the clip from zero through its endpoint. It reports empty
+lintel occupancy and support windows with fewer than two samples explicitly.
+An empty footprint cannot establish a successful crossing. The reported
+intervals have the resolution of `step_s`; contact between samples can go
+undetected. A completed measurement returns JSON even when a collision occurs.
 
 ## Fit and recheck an existing button press
 

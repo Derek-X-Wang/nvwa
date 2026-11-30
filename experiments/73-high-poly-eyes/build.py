@@ -36,6 +36,9 @@ def closure():
     files.extend(contact/name for name in ('input-context-contact-fit-v1.json',
                  'contact_fit_source_context.py', 'contact_fit_bootstrap.py', 'test_contact_fit_context.py'))
     files.extend(p for p in (contact/'pre-contact-fit').rglob('*') if p.is_file())
+    files.extend(contact/name for name in ('input-context-door-query-v1.json',
+                 'door_query_source_context.py', 'test_door_query_context.py'))
+    files.extend(p for p in (contact/'fixtures/pre-door-query').rglob('*') if p.is_file())
     for directory in [ROOT/'crates', ROOT/'vendor', ROOT/'assets', EXP]:
         files += [p for p in directory.rglob('*') if p.is_file() and not set(p.relative_to(ROOT).parts)&{'target','__pycache__','.git'}]
     frozen=EXP/'FROZEN-INPUTS.json'
