@@ -132,12 +132,26 @@ Use `set_appearance` with the loaded character ID and revision to save the
 selection. `none` has exactly `{"type":"none"}`. B1 accepts `b1_cc0` with
 the exact schema version, asset set ID and SHA-256 returned by discovery,
 and all three required booleans `skin`, `eyes`, `hair`. V1 uses appearance
-schema1; the eight-parameter V2 base uses appearance schema2. Work schema4 and
-the seven appearance fields stay unchanged. Select any independent
+schema1. The eight-parameter V2 base uses appearance schema2. Work schema4
+keeps the original seven required appearance fields. Select any independent
 combination with at least one true; use `none` for no roles. GLB supports `none`.
 The command uses the existing atomic transaction, retry, Undo and Redo rules.
 Unknown fields, missing/null values, duplicate keys, changed identities and
 unsupported backends reject without saving the batch.
+
+For a V4 lower-contour Work (backend schema 5), either shipped V4 set
+(short01 or short04) accepts the optional `iris_srgb` field with `eyes: true`.
+Supply exactly three integers from 0 to 255 in red, green, blue order, for
+example `"iris_srgb":[36,124,88]`. Omit the field in a replacement appearance
+to restore the original brown texture. Explicit `null` is invalid. The V4
+running backend (schema 6) uses the same sets and rejects iris color.
+Older strict readers can open the original seven-field appearance. They
+reject a Work that contains `iris_srgb`. Studio preserves the color on skin
+or hairstyle edits and clears it when eyes are disabled.
+
+Read `set_appearance.iris_srgb.compatible_asset_set_ids` in discovery for the
+eligible sets on the loaded backend. An empty list means iris color is
+unavailable. Read `set_appearance.current` for the saved selection and color.
 
 `apply` and `save` edit portable metadata. `validate work.json asset_root`
 authenticates the fixed body asset and, when appearance is selected, its

@@ -23,13 +23,17 @@ DOOR_CONTEXT = "nvwa-door-query-source-context-v1"
 DOOR_MANIFEST = EXP72 + "/input-context-door-query-v1.json"
 DOOR_HELPER = EXP72 + "/door_query_source_context.py"
 DOOR_RETAINED = EXP72 + "/fixtures/pre-door-query"
+IRIS_CONTEXT = "nvwa-v4-iris-color-source-context-v1"
+IRIS_MANIFEST = EXP72 + "/input-context-v4-iris-color-v1.json"
+IRIS_HELPER = EXP72 + "/iris_source_context.py"
+IRIS_RETAINED = EXP72 + "/fixtures/pre-v4-iris-color"
 FIT_MANIFEST = EXP72 + "/input-context-contact-fit-v1.json"
 CONTACT_MANIFEST = EXP72 + "/input-context-contact-target-v1.json"
 TRAVEL_MANIFEST = EXP72 + "/input-context-travel-query-v1.json"
 NEW_CONTEXT_CONTROLS = {CONTEXT_MANIFEST, EXP72 + "/v15_source_context.py",
                         TRAVEL_MANIFEST, EXP72 + "/travel_query_source_context.py",
                         CONTACT_MANIFEST, EXP72 + "/contact_target_source_context.py",
-                        DOOR_MANIFEST,
+                        DOOR_MANIFEST, IRIS_MANIFEST,
                         FIT_MANIFEST, EXP72 + "/contact_fit_source_context.py", EXP72 + "/contact_fit_bootstrap.py"}
 EXPERIMENT_BUILD_OUTPUTS = {"target", "__pycache__", ".work"}
 STDLIB_CACHE_HELPER = "scripts/ci-v15-stdlib-cache.py"
@@ -249,17 +253,27 @@ def replay_pin(live, name, path, *, predecessor=False):
 
 
 DOOR_MANIFEST_SHA = '4aa7ec1417890e34cc99df6d13883aea1cd3c9794782a452836dfc722b3db158'
+IRIS_MANIFEST_SHA = '0cf813de4539b7f0249e7723631415e0be1965f9a365b9fc877c11314af64490'
 DOOR_ENTRY_POINTS = {EXP72 + '/run.py', EXP73 + '/frozen_context.py', 'scripts/check-v15-history.py'}
 
 
-def door_pin(name, path):
+def entry_point_pin(name, path, field, digest):
     if name not in DOOR_ENTRY_POINTS:
         return source_pin(path)
     raw = path.read_bytes()
-    literal = b"DOOR_MANIFEST_SHA = '" + DOOR_MANIFEST_SHA.encode('ascii') + b"'\n"
-    need(raw.count(literal) == 1, 'door-query manifest binding: ' + name)
-    canonical = raw.replace(literal, b"DOOR_MANIFEST_SHA = '" + b'0' * 64 + b"'\n")
+    assignment = field.encode('ascii') + b" = '"
+    literal = assignment + digest.encode('ascii') + b"'\n"
+    need(raw.count(literal) == 1, field + ' binding: ' + name)
+    canonical = raw.replace(literal, assignment + b'0' * 64 + b"'\n")
     return {'bytes': len(raw), 'template_sha256': hashlib.sha256(canonical).hexdigest()}
+
+
+def door_pin(name, path):
+    return entry_point_pin(name, path, 'DOOR_MANIFEST_SHA', DOOR_MANIFEST_SHA)
+
+
+def iris_pin(name, path):
+    return entry_point_pin(name, path, 'IRIS_MANIFEST_SHA', IRIS_MANIFEST_SHA)
 
 
 def protected_experiments(live, dest):
@@ -306,6 +320,18 @@ def protected_experiments(live, dest):
             need(after[name] == door_before[name], 'door-query predecessor pin mismatch: ' + name)
     before = door_before | before
     after = after | door_after
+    iris = json.loads((live / IRIS_MANIFEST).read_bytes())
+    iris_before, iris_after = iris['before'], iris['after']
+    need(iris_before.keys() == iris_after.keys(), 'malformed iris-color replay delta')
+    for name in after.keys() & iris_before.keys():
+        prior = live / IRIS_RETAINED / name
+        if after[name] and 'template_sha256' in after[name]:
+            need(door_pin(name, prior) == after[name] and source_pin(prior) == iris_before[name],
+                 'iris-color predecessor selector mismatch: ' + name)
+        else:
+            need(after[name] == iris_before[name], 'iris-color predecessor pin mismatch: ' + name)
+    before = iris_before | before
+    after = after | iris_after
     additions = {}
     for exp in (EXP72, EXP73):
         old, directories = experiment_files(dest, exp)
@@ -324,7 +350,10 @@ def protected_experiments(live, dest):
             new_path, executable = candidate[name]
             need(executable == old_executable, "changed protected experiment mode: " + name)
             if name in before:
-                pin = door_pin(name, new_path) if name in door_after else replay_pin(live, name, new_path)
+                if name in iris_after:
+                    pin = iris_pin(name, new_path)
+                else:
+                    pin = door_pin(name, new_path) if name in door_after else replay_pin(live, name, new_path)
                 need(before[name] == source_pin(old_path) and after[name] == pin,
                      "experiment before/after mismatch: " + name)
             else:
@@ -379,7 +408,7 @@ def check_contact_bootstrap(live, *, entries=None):
              'unverified contact-fit entry point before replay: ' + name)
 
 
-def check_door_bootstrap(live):
+def check_door_bootstrap(live, *, entries=None):
     # Authenticate entry points before they execute candidate code; preserve the
     # prior independent preflight against the exact retained contact-fit entry points.
     check_contact_bootstrap(live, entries=live / DOOR_RETAINED)
@@ -388,13 +417,25 @@ def check_door_bootstrap(live):
          and source_pin(manifest)['sha256'] == DOOR_MANIFEST_SHA, 'door-query release manifest identity')
     policy = json.loads(manifest.read_bytes())
     for name in DOOR_ENTRY_POINTS | {DOOR_HELPER, 'scripts/check-v15-live73.py'}:
-        path = live / name
+        path = (entries if entries is not None and name != DOOR_HELPER else live) / name
         need(path.resolve() == path and path.is_file() and policy['after'][name] == door_pin(name, path),
              'unverified door-query entry point before replay: ' + name)
 
 
+def check_iris_bootstrap(live):
+    check_door_bootstrap(live, entries=live / IRIS_RETAINED)
+    manifest = live / IRIS_MANIFEST
+    need(manifest.resolve() == manifest and manifest.is_file()
+         and source_pin(manifest)['sha256'] == IRIS_MANIFEST_SHA, 'iris-color release manifest identity')
+    policy = json.loads(manifest.read_bytes())
+    for name in DOOR_ENTRY_POINTS | {IRIS_HELPER, 'scripts/check-v15-live73.py'}:
+        path = live / name
+        need(path.resolve() == path and path.is_file() and policy['after'][name] == iris_pin(name, path),
+             'unverified iris-color entry point before replay: ' + name)
+
+
 def current_context(live, flags, exp, bytecode):
-    check_door_bootstrap(live)
+    check_iris_bootstrap(live)
     if exp == EXP72:
         command = [sys.executable, "-B", *flags, f"{exp}/run.py", "--check-inputs"]
         field = "checked_input_context"
@@ -409,9 +450,9 @@ def current_context(live, flags, exp, bytecode):
     obj = json.loads(run.stdout)
     if field:
         obj = obj[field]
-    need(obj["id"] == DOOR_CONTEXT,
+    need(obj["id"] == IRIS_CONTEXT,
          f"live source gate selected wrong context ({exp})")
-    print(f"Live door-query context: {exp}, {len(obj['files']) if field else obj['files']} pins", flush=True)
+    print(f"Live V4 iris-color context: {exp}, {len(obj['files']) if field else obj['files']} pins", flush=True)
 
 
 def planned(live_ids, old_ids, historical):

@@ -443,37 +443,78 @@ fn lower_contour_exact_both_hairstyle_aliases_reach_current_cpu_appearance() {
     doc.character
         .parameters
         .insert("lower_face_squareness".into(), 1.0);
+    // Expected hashes come from the original RGBA atlases and an independent bake of
+    // the study's quantized mask/detail image and linear-light material.
+    let brown = "f4a6f9eadb0343486206ae8981b59078dace51689a316cf843a6ec16ef669e5e";
+    let green = "372a0b6a44a99f85c1f7dc58718ef73c27699981105021b965623bf721faa16b";
+    let amber = "1eeeea44cdfe9653055c85c5a38a0bbd06a3c3c0945b5ae7bab8cf53a7220e3f";
+    let appearance = |set, color| {
+        let mut selection =
+            CharacterAppearance::b1_cc0_for_set(&doc.profile.backend, set, true, true, true)
+                .unwrap();
+        let CharacterAppearance::B1Cc0 { iris_srgb, .. } = &mut selection else {
+            unreachable!()
+        };
+        *iris_srgb = color;
+        selection
+    };
+    // Open a saved tinted Work before switching colors on the same body.
+    doc.character.appearance = appearance(B1AppearanceSet::V4Short01, Some([118, 128, 67]));
     open_ready(&mut app, doc.clone());
     let body = uploaded_positions(&app);
-    for (set, vertices) in [
-        (B1AppearanceSet::V4, 865),
-        (B1AppearanceSet::V4Short01, 2984),
-        (B1AppearanceSet::V4, 865),
+    let loaded = crate::appearance_snapshot(app.world_mut()).unwrap();
+    let eye_hash = |snapshot: &serde_json::Value| {
+        snapshot["accessories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|role| role["name"] == "eyes")
+            .unwrap()["texture"]["decoded_rgba_sha256"]
+            .clone()
+    };
+    assert_eq!(eye_hash(&loaded), green);
+    for (set, color, expected, vertices) in [
+        (B1AppearanceSet::V4, None, brown, 865),
+        (B1AppearanceSet::V4, Some([128, 100, 64]), amber, 865),
+        (B1AppearanceSet::V4, Some([118, 128, 67]), green, 865),
+        (B1AppearanceSet::V4, None, brown, 865),
+        (
+            B1AppearanceSet::V4Short01,
+            Some([118, 128, 67]),
+            green,
+            2984,
+        ),
+        (B1AppearanceSet::V4, None, brown, 865),
     ] {
         app.world_mut()
             .resource_mut::<EditorState>()
             .apply(Command::SetAppearance {
                 character_id: doc.character.id.clone(),
-                appearance: CharacterAppearance::b1_cc0_for_set(
-                    &doc.profile.backend,
-                    set,
-                    true,
-                    true,
-                    true,
-                )
-                .unwrap(),
+                appearance: appearance(set, color),
             })
             .unwrap();
         crate::appearance::update(app.world_mut());
         let snapshot = crate::appearance_snapshot(app.world_mut()).unwrap();
         assert_eq!(snapshot["base_asset_id"], nvwa_core::B1_V4_ASSET_ID);
         assert_eq!(snapshot["applied"]["asset_set_id"], set.asset_id());
-        assert!(snapshot["skin"].is_object());
+        assert_eq!(snapshot["applied"]["iris_srgb"], serde_json::json!(color));
+        assert_eq!(eye_hash(&snapshot), expected);
+        assert_eq!(snapshot["body_entity"], loaded["body_entity"]);
+        assert_eq!(
+            snapshot["skin"]["texture"]["decoded_rgba_sha256"],
+            "ef959fcba8d13ac8bfd07fd2e8051f40ebb72acd5f9852a2a286444042bdb2d4"
+        );
         let roles = snapshot["accessories"].as_array().unwrap();
         assert_eq!(roles.len(), 2);
+        let hair = roles.iter().find(|r| r["name"] == "hair").unwrap();
+        assert_eq!(hair["source_vertices"], vertices);
         assert_eq!(
-            roles.iter().find(|r| r["name"] == "hair").unwrap()["source_vertices"],
-            vertices
+            hair["texture"]["decoded_rgba_sha256"],
+            if set == B1AppearanceSet::V4 {
+                "c7ba27fdb3c6c3872f9e0c2c1ddc1b7f042d9fe8211ad0034d1dcb0e5d030bdb"
+            } else {
+                "aeda8adafdfb7dc9259c074c1b1f9cb053e7d7add625abb909b00f9416606148"
+            }
         );
         assert_eq!(uploaded_positions(&app), body);
     }

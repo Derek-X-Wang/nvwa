@@ -71,13 +71,21 @@ pub(super) fn draw(ui: &mut egui::Ui, document: &SceneDocument) -> Option<Comman
     if !(skin_changed || eyes_changed || hair_changed || hairstyle_changed) {
         return None;
     }
-    let appearance = match set {
+    let mut appearance = match set {
         Some(set) => {
             CharacterAppearance::b1_cc0_for_set(&document.profile.backend, set, skin, eyes, hair)
         }
         None => CharacterAppearance::b1_cc0_for(&document.profile.backend, skin, eyes, hair),
     }
     .ok()?;
+    if let CharacterAppearance::B1Cc0 {
+        eyes: true,
+        iris_srgb,
+        ..
+    } = &mut appearance
+    {
+        *iris_srgb = document.character.appearance.iris_srgb();
+    }
     Some(Command::SetAppearance {
         character_id: document.character.id.clone(),
         appearance,

@@ -441,9 +441,80 @@ pub(super) fn decode(bytes: &[u8], size: u32) -> Result<Image, String> {
     }
     Ok(image)
 }
+/// Tint the two iris rings of the authenticated 1024 x 1024 brown-eye atlas in place.
+/// The median sRGB tone (43.765) was measured over 49 < radius < 103 on this atlas.
+/// The study stored mask and detail in two UNORM8 channels before mixing in linear light.
+pub(super) fn tint_brown_iris(rgba: &mut [u8], color: [u8; 3]) {
+    fn smooth(value: f64) -> f64 {
+        let t = value.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    let linear: [f64; 256] = std::array::from_fn(|byte| {
+        let value = byte as f64 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let target = color.map(|c| linear[c as usize]);
+    for (cx, cy) in [(298.4, 726.5), (724.1, 304.5)] {
+        for y in cy as usize - 112..=cy as usize + 112 {
+            for x in cx as usize - 112..=cx as usize + 112 {
+                let radius = (x as f64 - cx).hypot(y as f64 - cy);
+                if radius <= 40.0 || radius >= 112.0 {
+                    continue;
+                }
+                let mask = smooth((radius - 40.0) / 7.0) * smooth((112.0 - radius) / 7.0);
+                let mask = (mask * 255.0).round_ties_even() / 255.0;
+                let offset = 4 * (1024 * y + x);
+                let rgb = &mut rgba[offset..offset + 3];
+                let tone =
+                    0.55 * f64::from(rgb[0]) + 0.32 * f64::from(rgb[1]) + 0.13 * f64::from(rgb[2]);
+                let detail = (tone / 43.765).powf(1.35).min(2.0);
+                let detail = (detail * 127.5).round_ties_even() / 127.5;
+                for (byte, target) in rgb.iter_mut().zip(target) {
+                    let mixed = (1.0 - mask) * linear[*byte as usize] + mask * target * detail;
+                    let srgb = if mixed <= 0.0031308 {
+                        12.92 * mixed
+                    } else {
+                        1.055 * mixed.powf(1.0 / 2.4) - 0.055
+                    };
+                    *byte = (srgb * 255.0).round_ties_even() as u8;
+                }
+            }
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn iris_tint_preserves_alpha_pupils_and_sclera_byte_for_byte() {
+        let bytes = payload(B1AppearanceSet::V4, "eyes/materials/brown_eye.png").unwrap();
+        let original = decode(bytes, 1024).unwrap().data.unwrap();
+        let mut tinted = original.clone();
+        tint_brown_iris(&mut tinted, [118, 128, 67]);
+        let mut changed = [0; 2];
+        for (i, (source, output)) in original
+            .chunks_exact(4)
+            .zip(tinted.chunks_exact(4))
+            .enumerate()
+        {
+            assert_eq!(source[3], output[3], "changed alpha at {i}");
+            let (x, y) = ((i % 1024) as f64, (i / 1024) as f64);
+            let left = (x - 298.4).hypot(y - 726.5);
+            let right = (x - 724.1).hypot(y - 304.5);
+            let radius = left.min(right);
+            if radius <= 40.0 || radius >= 112.0 {
+                assert_eq!(source, output, "changed pupil or sclera at {i}");
+            } else if source != output {
+                changed[usize::from(right < left)] += 1;
+            }
+        }
+        assert!(changed.iter().all(|count| *count > 0));
+    }
     #[test]
     fn every_fixed_byte_is_authenticated() {
         for set in [

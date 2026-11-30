@@ -42,21 +42,27 @@ struct Key {
     body: Entity,
     mesh: Handle<Mesh>,
     flags: (bool, bool, bool),
+    iris_srgb: Option<[u8; 3]>,
 }
 impl Key {
-    fn new(
-        frame: &AppearanceFrame,
-        set: Option<B1AppearanceSet>,
-        flags: (bool, bool, bool),
-    ) -> Self {
+    fn new(frame: &AppearanceFrame, appearance: &CharacterAppearance) -> Self {
         Self {
-            set,
+            set: appearance.b1_set(),
             generation: frame.generation,
             character: frame.character,
             body: frame.body,
             mesh: frame.mesh.clone(),
-            flags,
+            flags: appearance.b1_flags().unwrap_or((false, false, false)),
+            iris_srgb: appearance.iris_srgb(),
         }
+    }
+
+    fn matches_frame(&self, frame: &AppearanceFrame) -> bool {
+        self.set.is_none_or(|set| set.base() == frame.base)
+            && self.generation == frame.generation
+            && self.character == frame.character
+            && self.body == frame.body
+            && self.mesh == frame.mesh
     }
 }
 struct Texture {
@@ -209,6 +215,7 @@ fn prepare(
     fit: &AppearanceFit,
     set: B1AppearanceSet,
     flags: (bool, bool, bool),
+    iris_srgb: Option<[u8; 3]>,
 ) -> Result<(Option<Image>, Vec<PreparedAccessory>), String> {
     let matrices = matrices(frame)?;
     // Decode, fit, transfer, and skin every selected role before allocating or publishing.
@@ -241,7 +248,18 @@ fn prepare(
             let weights = geometry::transfer(&p.mapping, &source)?;
             let normals = geometry::source_normals(&rest, &p.obj)?;
             let (positions, posed_normals) = geometry::skin(&rest, &normals, &weights, &matrices)?;
-            let image = assets::decode(p.png, p.size)?;
+            let mut image = assets::decode(p.png, p.size)?;
+            if p.name == "eyes"
+                && let Some(color) = iris_srgb
+            {
+                assets::tint_brown_iris(
+                    image
+                        .data
+                        .as_mut()
+                        .ok_or("appearance: decoded eye pixels absent")?,
+                    color,
+                );
+            }
             prepared.push((p, rest, weights, normals, positions, posed_normals, image));
         }
     }
@@ -261,7 +279,7 @@ pub(super) fn preflight(
             return Err("appearance: candidate base/set identity mismatch".into());
         }
         assets::authenticate(set)?;
-        let _ = prepare(frame, fit, set, flags)?;
+        let _ = prepare(frame, fit, set, flags, appearance.iris_srgb())?;
     }
     Ok(())
 }
@@ -269,9 +287,9 @@ fn build(
     world: &mut World,
     state: &mut AppearanceRuntime,
     frame: &AppearanceFrame,
-    set: B1AppearanceSet,
-    flags: (bool, bool, bool),
+    key: &Key,
 ) -> Result<(), String> {
+    let set = key.set.ok_or("appearance: selected set absent")?;
     if set.base() != frame.base {
         return Err("appearance: selected base/set identity mismatch".into());
     }
@@ -291,7 +309,7 @@ fn build(
         .ok_or("appearance: current body mesh absent")?
         .attribute(Mesh::ATTRIBUTE_UV_0)
         .cloned();
-    let (skin_image, prepared) = prepare(frame, &fit, set, flags)?;
+    let (skin_image, prepared) = prepare(frame, &fit, set, key.flags, key.iris_srgb)?;
     if let Some(image) = skin_image {
         let texture = texture(world, image, 2048)?;
         let mut material = baseline;
@@ -369,7 +387,7 @@ fn build(
             hair: p.hair,
         });
     }
-    state.key = Some(Key::new(frame, Some(set), flags));
+    state.key = Some(key.clone());
     Ok(())
 }
 fn observe_texture(world: &World, texture: &Texture, pixels: bool) -> Result<Value, String> {
@@ -483,9 +501,7 @@ fn stream(
         .key
         .as_ref()
         .ok_or("appearance: no applied identity")?;
-    if key.set.is_some_and(|set| set.base() != frame.base)
-        || *key != Key::new(frame, key.set, key.flags)
-    {
+    if !key.matches_frame(frame) {
         return Err("appearance: stale generation/body binding".into());
     }
     if let Some(skin) = &state.skin {
@@ -556,9 +572,7 @@ fn retained_frame(
         return Ok(None);
     };
     let frame = last_display_frame(world)?;
-    if key.set.is_some_and(|set| set.base() != frame.base)
-        || *key != Key::new(&frame, key.set, key.flags)
-    {
+    if !key.matches_frame(&frame) {
         return Err("appearance: retained generation/body binding changed".into());
     }
     Ok(Some(frame))
@@ -738,9 +752,7 @@ pub(super) fn update(world: &mut World) {
                     status.revision = Some(frame.revision);
                     status.character_entity = Some(format!("{:?}", frame.character));
                     status.body_entity = Some(format!("{:?}", frame.body));
-                    let flags = status.requested.b1_flags().unwrap_or((false, false, false));
-                    let set = status.requested.b1_set();
-                    let key = Key::new(&frame, set, flags);
+                    let key = Key::new(&frame, &status.requested);
                     let result = if let Some((_, _, error)) =
                         state.failed.as_ref().filter(|(failed_key, revision, _)| {
                             failed_key == &key && *revision == frame.revision
@@ -750,14 +762,8 @@ pub(super) fn update(world: &mut World) {
                         (|| {
                             if state.key.as_ref() != Some(&key) {
                                 dispose(world, &mut state)?;
-                                if flags != (false, false, false) {
-                                    build(
-                                        world,
-                                        &mut state,
-                                        &frame,
-                                        set.ok_or("appearance: selected set absent")?,
-                                        flags,
-                                    )?;
+                                if key.flags != (false, false, false) {
+                                    build(world, &mut state, &frame, &key)?;
                                 } else {
                                     state.key = Some(key.clone());
                                 }
@@ -842,15 +848,7 @@ pub fn appearance_snapshot(world: &mut World) -> Result<Value, String> {
             .key
             .as_ref()
             .ok_or("appearance current identity absent")?;
-        if *key
-            != Key::new(
-                &frame,
-                doc.character.appearance.b1_set(),
-                doc.character
-                    .appearance
-                    .b1_flags()
-                    .unwrap_or((false, false, false)),
-            )
+        if *key != Key::new(&frame, &doc.character.appearance)
             || status.generation != Some(frame.generation)
             || status.revision != Some(frame.revision)
         {
@@ -1106,8 +1104,7 @@ mod tests {
         let state = AppearanceRuntime {
             key: Some(Key::new(
                 &frame,
-                Some(B1AppearanceSet::V1),
-                (false, true, false),
+                &CharacterAppearance::b1_cc0(false, true, false),
             )),
             live: vec![live],
             ..default()
@@ -1407,12 +1404,7 @@ pub(super) fn running_needs_fit(
     frame: &AppearanceFrame,
     requested: &CharacterAppearance,
 ) -> bool {
-    world.resource::<AppearanceRuntime>().key.as_ref()
-        != Some(&Key::new(
-            frame,
-            requested.b1_set(),
-            requested.b1_flags().unwrap_or((false, false, false)),
-        ))
+    world.resource::<AppearanceRuntime>().key.as_ref() != Some(&Key::new(frame, requested))
 }
 pub(super) fn prepare_running(
     world: &World,
@@ -1428,9 +1420,8 @@ pub(super) fn prepare_running(
     {
         return Err("running appearance baseline material absent".into());
     }
-    let flags = requested.b1_flags().unwrap_or((false, false, false));
-    let set = requested.b1_set();
-    if set.is_some_and(|set| set.base() != frame.base) {
+    let key = Key::new(frame, requested);
+    if key.set.is_some_and(|set| set.base() != frame.base) {
         return Err("running appearance base/set mismatch".into());
     }
     // Retained bindings are checked before either replacement or streaming.
@@ -1461,7 +1452,6 @@ pub(super) fn prepare_running(
     {
         return Err("running baseline body material changed".into());
     }
-    let key = Key::new(frame, set, flags);
     let mut plan = RunningAppearancePlan {
         key: key.clone(),
         requested: requested.clone(),
@@ -1494,9 +1484,9 @@ pub(super) fn prepare_running(
             .filter(|s| s.mesh == frame.mesh)
             .map(|s| s.original_uv.clone())
             .unwrap_or_else(|| mesh.attribute(Mesh::ATTRIBUTE_UV_0).cloned());
-        let (skin, accessories) = if let Some(set) = set {
+        let (skin, accessories) = if let Some(set) = key.set {
             assets::authenticate(set)?;
-            prepare(frame, fit, set, flags)?
+            prepare(frame, fit, set, key.flags, key.iris_srgb)?
         } else {
             (None, Vec::new())
         };
@@ -1690,12 +1680,7 @@ pub(super) fn running_observation(
         || status.generation != Some(frame.generation)
         || status.revision != Some(frame.revision)
         || state.running_serial != Some(frame.serial)
-        || state.key.as_ref()
-            != Some(&Key::new(
-                frame,
-                requested.b1_set(),
-                requested.b1_flags().unwrap_or((false, false, false)),
-            ))
+        || state.key.as_ref() != Some(&Key::new(frame, requested))
     {
         return Err("running appearance publication identity changed".into());
     }

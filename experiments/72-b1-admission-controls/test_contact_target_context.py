@@ -10,6 +10,7 @@ import unittest
 import contact_fit_source_context as fit
 import contact_target_source_context as contact
 import door_query_source_context as door
+import iris_source_context as iris
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -48,13 +49,26 @@ def source_names(root, receipts):
     return names
 
 
-def link_contact_fit_source(destination, receipts):
-    names = source_names(ROOT, receipts) - door.ADDED - {door.MANIFEST}
+def link_door_source(destination, receipts, *, rewind_door=False):
+    before = json.loads((ROOT / iris.MANIFEST).read_bytes())['before']
+    added = {name for name, pin in before.items() if pin is None}
+    names = source_names(ROOT, receipts) - added - {iris.MANIFEST}
+    if rewind_door:
+        names -= door.ADDED | {door.MANIFEST}
     for name in names:
-        source = ROOT / door.RETAINED / name if name in door.CHANGED else ROOT / name
+        if rewind_door and name in door.CHANGED:
+            source = ROOT / door.RETAINED / name
+        elif name in before:
+            source = ROOT / iris.RETAINED / name
+        else:
+            source = ROOT / name
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
         os.link(source, target)
+
+
+def link_contact_fit_source(destination, receipts):
+    link_door_source(destination, receipts, rewind_door=True)
 
 
 def source_tree(destination, *, predecessor, contact_root=None):
