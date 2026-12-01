@@ -79,6 +79,31 @@ class EyebrowContext(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'nonregular asset tree node'):
                     gate(self.candidate)
 
+    def test_waist_gates_reject_each_orphan_eyebrow_product(self):
+        policy = json.loads((ROOT / brow.MANIFEST).read_bytes())
+        new_rust = {name for name, pin in policy['before'].items()
+                    if pin is None and name.startswith('crates/') and name.endswith('.rs')}
+        for experiment in (brow.EXP72, door.EXP73):
+            cohort = load(ROOT / experiment / 'test_waist_context.py').WaistSourceContext
+            self.addCleanup(cohort.doClassCleanups)
+            cohort.setUpClass()
+            case = cohort()
+            if experiment == door.EXP73:
+                # The isolated historical waist fixture needs its pre-V15 vendor sources.
+                for leaf in ('morphs.rs', 'template.rs'):
+                    name = 'vendor/humentity/src/' + leaf
+                    raw = (ROOT / 'scripts/b1-inputs-pre-v15' / leaf).read_bytes()
+                    self.assertEqual(hashlib.sha256(raw).hexdigest(), case.files[name]['sha256'])
+                    (case.waist_root / name).write_bytes(raw)
+            case.gate()
+            for name in sorted(new_rust | brow.ASSETS):
+                with self.subTest(experiment=experiment, path=name), replace_entry(case.waist_root, name) as path:
+                    os.link(ROOT / name, path)
+                    with self.assertRaisesRegex((AssertionError, ValueError),
+                                                'eyebrow001 product requires the complete V4 source context'):
+                        case.invoke_gate()
+            case.gate()
+
     def test_history_authenticates_eyebrow_entry_points(self):
         history = runpy.run_path(str(ROOT / 'scripts/check-v15-history.py'))
         check = history['check_eyebrow_bootstrap']

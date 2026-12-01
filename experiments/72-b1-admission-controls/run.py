@@ -1505,7 +1505,13 @@ FIT_HELPER_SHA = 'a29c145d9c2f0f17c17aa3996da996fb650059d5538e4f7e3158d754fc2ada
 FIT_BOOTSTRAP_SHA = '78af4b16327ac3c1e7952d45de96baa501cddebee38bd7c10a5c460ddaabf07b'
 DOOR_MANIFEST_SHA = '4aa7ec1417890e34cc99df6d13883aea1cd3c9794782a452836dfc722b3db158'
 IRIS_MANIFEST_SHA = '0cf813de4539b7f0249e7723631415e0be1965f9a365b9fc877c11314af64490'
-EYEBROW_MANIFEST_SHA = 'e4246cbbd97e2425937479ffc71bfc532ed7df3a60921350a4f11bb1aaedb2b8'
+EYEBROW_MANIFEST_SHA = 'c036c3d61969be5b0a220a4ff9753ea00fd9dd7eecb5d738238ce32f3e3ebca0'
+EYEBROW_PRODUCT_MARKERS = (
+    'assets/appearances/eyebrow001',
+    'crates/nvwa-core/src/eyebrow_assets.rs',
+    'crates/nvwa-core/tests/eyebrows.rs',
+    'crates/nvwa-runtime/src/appearance/eyebrows.rs',
+)
 TRAVEL_HELPER_SHA = '081847e1a9ebedfca49d0a34dcb1e27008116b8fe745552210dd165a011decc1'
 CONTACT_INTEGRATION_SHA = 'bf39b7c512809299510796adc836cc2084a22d801bfe974810317eb480f67181'
 
@@ -1544,8 +1550,8 @@ def check_source_context(root, pins, historical_only=False):
     )
     control_exp = HERE
     iris_color = False
-    eyebrow_dir = root / 'assets/appearances/eyebrow001'
-    eyebrow = eyebrow_dir.exists() or eyebrow_dir.is_symlink()
+    eyebrow = any((root / name).exists() or (root / name).is_symlink() for name in EYEBROW_PRODUCT_MARKERS)
+    require(not eyebrow or v15_present, 'eyebrow001 product requires the complete V4 source context')
     # Historical probes can copy current controls into their own test tree.
     if v15_present or control_exp.resolve() == fit.EXP or root / fit.EXP72 != control_exp:
         door_markers += (

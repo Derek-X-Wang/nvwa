@@ -1199,9 +1199,18 @@ CHEST_CONTEXT_SHA = 'd63c4405d6407205a0f626727e81466a449d629cef68e3b9c96436db28e
 CHEST_CONTEXT_ID = 'b1-chest-placement-product-v1'
 
 
+def has_eyebrow_product_inputs(root):
+    return any((root / name).exists() or (root / name).is_symlink() for name in EYEBROW_PRODUCT_MARKERS)
+
+
 def has_chest_inputs(root):
     path = root / 'assets/characters/mpfb-b1-v10'
-    return path.exists() or path.is_symlink()
+    chest = path.exists() or path.is_symlink()
+    # This is the frozen-source entry point's branch probe. Without both
+    # integration markers it would accept the old cohort before checking V4.
+    require(not has_eyebrow_product_inputs(root) or (chest and has_chest_sibling_inputs(root)),
+            'eyebrow001 product requires the complete V4 source context')
+    return chest
 
 
 def has_chest_sibling_inputs(root):
@@ -1320,7 +1329,13 @@ FIT_HELPER_SHA = 'a29c145d9c2f0f17c17aa3996da996fb650059d5538e4f7e3158d754fc2ada
 FIT_BOOTSTRAP_SHA = '78af4b16327ac3c1e7952d45de96baa501cddebee38bd7c10a5c460ddaabf07b'
 DOOR_MANIFEST_SHA = '4aa7ec1417890e34cc99df6d13883aea1cd3c9794782a452836dfc722b3db158'
 IRIS_MANIFEST_SHA = '0cf813de4539b7f0249e7723631415e0be1965f9a365b9fc877c11314af64490'
-EYEBROW_MANIFEST_SHA = 'e4246cbbd97e2425937479ffc71bfc532ed7df3a60921350a4f11bb1aaedb2b8'
+EYEBROW_MANIFEST_SHA = 'c036c3d61969be5b0a220a4ff9753ea00fd9dd7eecb5d738238ce32f3e3ebca0'
+EYEBROW_PRODUCT_MARKERS = (
+    'assets/appearances/eyebrow001',
+    'crates/nvwa-core/src/eyebrow_assets.rs',
+    'crates/nvwa-core/tests/eyebrows.rs',
+    'crates/nvwa-runtime/src/appearance/eyebrows.rs',
+)
 TRAVEL_HELPER_SHA = '081847e1a9ebedfca49d0a34dcb1e27008116b8fe745552210dd165a011decc1'
 CONTACT_INTEGRATION_SHA = 'bf39b7c512809299510796adc836cc2084a22d801bfe974810317eb480f67181'
 
@@ -1357,8 +1372,7 @@ def integration_source_context(exp, cpu, root):
     )
     control_exp = exp.parent / '72-b1-admission-controls'
     iris_color = False
-    eyebrow_dir = root / 'assets/appearances/eyebrow001'
-    eyebrow = eyebrow_dir.exists() or eyebrow_dir.is_symlink()
+    eyebrow = has_eyebrow_product_inputs(root)
     # Historical probes can copy current controls into their own test tree.
     if v15_present or control_exp.resolve() == fit.EXP or root / fit.EXP72 != control_exp:
         door_markers += (
