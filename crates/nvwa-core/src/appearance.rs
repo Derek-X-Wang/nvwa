@@ -92,6 +92,15 @@ impl B1AppearanceSet {
             Self::V4 | Self::V4Short01 => B1AssetVersion::V4,
         }
     }
+    fn has_colorable_irises(self) -> bool {
+        matches!(self, Self::V4 | Self::V4Short01)
+    }
+    /// Iris color is admitted only on the lower-contour backend with this exact set.
+    pub fn supports_iris_srgb(self, backend: &CharacterBackend) -> bool {
+        self.has_colorable_irises()
+            && matches!(backend, CharacterBackend::B1Cpu { schema_version: 5, asset_id }
+                if asset_id == B1AssetVersion::V4.asset_id())
+    }
     pub const fn schema_version(self) -> u32 {
         match self {
             Self::V1 => 1,
@@ -166,7 +175,15 @@ pub enum CharacterAppearance {
         skin: bool,
         eyes: bool,
         hair: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        iris_srgb: Option<[u8; 3]>,
     },
+}
+
+fn present_iris_srgb<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<[u8; 3]>, D::Error> {
+    <[u8; 3]>::deserialize(deserializer).map(Some)
 }
 
 impl<'de> Deserialize<'de> for CharacterAppearance {
@@ -186,6 +203,8 @@ impl<'de> Deserialize<'de> for CharacterAppearance {
                 skin: bool,
                 eyes: bool,
                 hair: bool,
+                #[serde(default, deserialize_with = "present_iris_srgb")]
+                iris_srgb: Option<[u8; 3]>,
             },
         }
         let appearance = match Wire::deserialize(deserializer)? {
@@ -197,6 +216,7 @@ impl<'de> Deserialize<'de> for CharacterAppearance {
                 skin,
                 eyes,
                 hair,
+                iris_srgb,
             } => Self::B1Cc0 {
                 schema_version,
                 asset_set_id,
@@ -204,6 +224,7 @@ impl<'de> Deserialize<'de> for CharacterAppearance {
                 skin,
                 eyes,
                 hair,
+                iris_srgb,
             },
         };
         appearance.validate().map_err(serde::de::Error::custom)?;
@@ -224,6 +245,7 @@ impl CharacterAppearance {
             skin,
             eyes,
             hair,
+            iris_srgb: None,
         }
     }
 
@@ -277,6 +299,7 @@ impl CharacterAppearance {
             skin,
             eyes,
             hair,
+            iris_srgb: None,
         })
     }
 
@@ -365,6 +388,13 @@ impl CharacterAppearance {
         }
     }
 
+    pub fn iris_srgb(&self) -> Option<[u8; 3]> {
+        match self {
+            Self::None => None,
+            Self::B1Cc0 { iris_srgb, .. } => *iris_srgb,
+        }
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         if let Self::B1Cc0 {
             schema_version,
@@ -380,10 +410,16 @@ impl CharacterAppearance {
                     "B1 CC0 appearance requires schema version 1, 2, 3 or 4",
                 ));
             }
-            if self.b1_set().is_none() {
-                return Err(CoreError::new(
+            let set = self.b1_set().ok_or_else(|| {
+                CoreError::new(
                     "unsupported_appearance_asset",
                     "B1 CC0 appearance requires the exact shipped asset set and manifest hash",
+                )
+            })?;
+            if self.iris_srgb().is_some() && !(*eyes && set.has_colorable_irises()) {
+                return Err(CoreError::new(
+                    "invalid_appearance",
+                    "iris_srgb requires enabled eyes in the V4 short04 or short01 appearance set",
                 ));
             }
             if !(*skin || *eyes || *hair) {
@@ -398,12 +434,18 @@ impl CharacterAppearance {
 
     pub fn validate_for(&self, backend: &CharacterBackend) -> Result<()> {
         self.validate()?;
-        if matches!(self, Self::B1Cc0 { .. }) {
+        if let Some(set) = self.b1_set() {
             backend.validate()?;
-            if self.b1_set().map(B1AppearanceSet::base) != backend.b1_asset_version() {
+            if Some(set.base()) != backend.b1_asset_version() {
                 return Err(CoreError::new(
                     "unsupported_character_operation",
                     "B1 CC0 appearance requires its exact versioned B1 base",
+                ));
+            }
+            if self.iris_srgb().is_some() && !set.supports_iris_srgb(backend) {
+                return Err(CoreError::new(
+                    "unsupported_character_operation",
+                    "iris_srgb requires the V4 lower-contour backend (schema 5)",
                 ));
             }
         }

@@ -352,6 +352,11 @@ fn cli_contract(document: &SceneDocument) -> Result<serde_json::Value, CoreError
         )
         | None => &[],
     };
+    let iris_sets: Vec<_> = compatible_sets
+        .iter()
+        .filter(|set| set.supports_iris_srgb(&document.profile.backend))
+        .map(|set| set.asset_id())
+        .collect();
     let compatible_sets = compatible_sets
         .iter()
         .map(|set| {
@@ -450,6 +455,12 @@ fn cli_contract(document: &SceneDocument) -> Result<serde_json::Value, CoreError
             "asset_set_id": appearance_set.map(|set| set.asset_id()),
             "asset_set_sha256": appearance_set.map(|set| set.manifest_sha256()),
             "compatible_sets": compatible_sets,
+            "iris_srgb": {
+                "compatible_asset_set_ids": iris_sets,
+                "requires_eyes": true,
+                "format": "three_srgb_bytes_in_red_green_blue_order",
+                "omitted": "original_brown"
+            },
             "roles": ["skin", "eyes", "hair"],
             "selection": "independent_booleans_at_least_one_true_otherwise_use_none",
             "asset_validation": "validate_with_asset_root_authenticates_all_selected_set_appearance_files",

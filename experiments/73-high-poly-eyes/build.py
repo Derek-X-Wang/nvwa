@@ -39,6 +39,9 @@ def closure():
     files.extend(contact/name for name in ('input-context-door-query-v1.json',
                  'door_query_source_context.py', 'test_door_query_context.py'))
     files.extend(p for p in (contact/'fixtures/pre-door-query').rglob('*') if p.is_file())
+    iris_manifest = contact/'input-context-v4-iris-color-v1.json'
+    files.append(iris_manifest)
+    files.extend(ROOT/name for name in json.loads(iris_manifest.read_bytes())['after'])
     for directory in [ROOT/'crates', ROOT/'vendor', ROOT/'assets', EXP]:
         files += [p for p in directory.rglob('*') if p.is_file() and not set(p.relative_to(ROOT).parts)&{'target','__pycache__','.git'}]
     frozen=EXP/'FROZEN-INPUTS.json'

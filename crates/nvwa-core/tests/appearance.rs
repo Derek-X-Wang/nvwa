@@ -724,3 +724,99 @@ fn short01_switch_undo_redo_failed_command_and_retry_preserve_full_work() {
     expected.character.appearance = CharacterAppearance::None;
     assert_eq!(editor.document(), &expected);
 }
+
+#[test]
+fn iris_srgb_requires_three_bytes_enabled_eyes_an_admitted_pack_and_schema_five() {
+    let source = include_str!("../../../examples/b1-character-lower-contour.nvwa.json");
+    let work = SceneDocument::from_json(source).unwrap();
+    assert_eq!(work.to_json().unwrap().as_bytes(), source.as_bytes());
+    let original = &work.character.appearance;
+    let mut color = serde_json::to_value(original).unwrap();
+    assert!(color.get("iris_srgb").is_none());
+    color["iris_srgb"] = json!([0, 128, 255]);
+    let selected: CharacterAppearance = serde_json::from_value(color.clone()).unwrap();
+    assert_eq!(selected.iris_srgb(), Some([0, 128, 255]));
+    assert!(selected.validate_for(&work.profile.backend).is_ok());
+    let compact = color.to_string();
+    let mut invalid = vec![compact.replacen('{', r#"{"iris_srgb":[1,2,3],"#, 1)];
+    for value in [
+        Value::Null,
+        json!(false),
+        json!("#0080ff"),
+        json!([]),
+        json!([0, 255]),
+        json!([0, 1, 2, 3]),
+        json!([-1, 2, 3]),
+        json!([0, 256, 3]),
+        json!([0, 1.5, 3]),
+    ] {
+        let mut bad = color.clone();
+        bad["iris_srgb"] = value;
+        invalid.push(bad.to_string());
+    }
+    let mut disabled = color.clone();
+    disabled["eyes"] = json!(false);
+    invalid.push(disabled.to_string());
+    let mut forged = color.clone();
+    forged["asset_set_sha256"] = json!(B1_V4_SHORT01_APPEARANCE_MANIFEST_SHA256);
+    invalid.push(forged.to_string());
+    for profile in [
+        CharacterProfile::b1(),
+        CharacterProfile::b1_character(),
+        CharacterProfile::b1_character_contour(),
+    ] {
+        let mut bad = serde_json::to_value(
+            CharacterAppearance::b1_cc0_for(&profile.backend, true, true, true).unwrap(),
+        )
+        .unwrap();
+        bad["iris_srgb"] = color["iris_srgb"].clone();
+        invalid.push(bad.to_string());
+    }
+    invalid.push(json!({"type":"none","iris_srgb":[0,128,255]}).to_string());
+    let mut work_wire = serde_json::to_value(&work).unwrap();
+    work_wire["character"]["appearance"] = color.clone();
+    let work_wire = work_wire.to_string();
+    let command_wire = serde_json::to_value(envelope("color", 0, selected.clone()))
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        SceneDocument::from_json(&work_wire)
+            .unwrap()
+            .character
+            .appearance,
+        selected
+    );
+    assert_eq!(
+        CommandEnvelope::from_json(&command_wire).unwrap(),
+        envelope("color", 0, selected.clone())
+    );
+    assert!(work_wire.contains(&compact) && command_wire.contains(&compact));
+    for raw in invalid {
+        assert!(
+            SceneDocument::from_json(&work_wire.replacen(&compact, &raw, 1)).is_err(),
+            "{raw}"
+        );
+        assert!(
+            CommandEnvelope::from_json(&command_wire.replacen(&compact, &raw, 1)).is_err(),
+            "{raw}"
+        );
+    }
+    for profile in [
+        CharacterProfile::b1_running(),
+        CharacterProfile::b1_character_hand_size(),
+        glb().profile,
+    ] {
+        let mut other = SceneDocument::from_profile(profile).unwrap();
+        let mut editor = Editor::new(other.clone()).unwrap();
+        let request = envelope("unsupported", 0, selected.clone());
+        let stats = editor.retention_stats();
+        assert_eq!(
+            editor.apply(request).unwrap_err().code,
+            "unsupported_character_operation"
+        );
+        assert_eq!(editor.document(), &other);
+        assert_eq!(editor.retention_stats(), stats);
+        other.character.appearance = selected.clone();
+        assert!(SceneDocument::from_json(&serde_json::to_string(&other).unwrap()).is_err());
+    }
+}

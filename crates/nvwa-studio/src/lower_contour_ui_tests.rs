@@ -121,3 +121,53 @@ fn explicit_static_waist_creation_preserves_old_work_and_edits_history() {
     );
     click_visible_appearance_control(&mut app, size, "腰围造型 / Waist circumference shape");
 }
+
+#[test]
+fn iris_srgb_survives_skin_and_hairstyle_edits_and_resets_when_eyes_are_disabled() {
+    use nvwa_core::{B1AppearanceSet, CharacterAppearance};
+
+    let mut work = SceneDocument::from_json(include_str!(
+        "../../../examples/b1-character-lower-contour.nvwa.json"
+    ))
+    .unwrap();
+    let color = Some([2, 127, 254]);
+    let CharacterAppearance::B1Cc0 { iris_srgb, .. } = &mut work.character.appearance else {
+        panic!("lower-contour example requires a B1 appearance");
+    };
+    *iris_srgb = color;
+    let size = egui::vec2(1280.0, 720.0);
+    let mut app = StudioHarness::new(size);
+    app.editor.replace(work).unwrap();
+    for (label, set, flags, iris) in [
+        (
+            "皮肤 / Skin",
+            B1AppearanceSet::V4,
+            (false, true, true),
+            color,
+        ),
+        (
+            "short01",
+            B1AppearanceSet::V4Short01,
+            (false, true, true),
+            color,
+        ),
+        (
+            "眼睛 / Eyes",
+            B1AppearanceSet::V4Short01,
+            (false, false, true),
+            None,
+        ),
+        (
+            "眼睛 / Eyes",
+            B1AppearanceSet::V4Short01,
+            (false, true, true),
+            None,
+        ),
+    ] {
+        click_visible_appearance_control(&mut app, size, label);
+        let appearance = &app.editor.document().unwrap().character.appearance;
+        assert_eq!(appearance.b1_set(), Some(set), "{label}");
+        assert_eq!(appearance.b1_flags(), Some(flags), "{label}");
+        assert_eq!(appearance.iris_srgb(), iris, "{label}");
+    }
+}

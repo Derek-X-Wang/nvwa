@@ -471,3 +471,64 @@ fn real_short01_validation_authenticates_descriptor_and_all_fourteen_payloads_ev
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn iris_srgb_discovery_apply_save_history_and_reset_for_both_exact_sets() {
+    let dir = directory("iris");
+    let input = dir.join("input.json");
+    let output = dir.join("output.json");
+    let saved = dir.join("saved.json");
+    let command = dir.join("request.json");
+    let work = SceneDocument::from_profile(CharacterProfile::b1_character_lower_contour()).unwrap();
+    std::fs::write(&input, work.to_json().unwrap()).unwrap();
+    let caps = success(cli(&["describe-capabilities".as_ref(), &input]));
+    let contract = &caps["cli_contract"]["set_appearance"];
+    assert_eq!(
+        contract["iris_srgb"]["compatible_asset_set_ids"],
+        json!([B1_V4_APPEARANCE_ID, B1_V4_SHORT01_APPEARANCE_ID])
+    );
+    assert_eq!(contract["iris_srgb"]["requires_eyes"], true);
+    for selection in contract["compatible_sets"].as_array().unwrap() {
+        let mut colored = selection.clone();
+        colored["iris_srgb"] = json!([0, 128, 255]);
+        let replace = |id: &str, revision, appearance: &Value| {
+            json!({
+                "command_id":id, "expected_revision":revision,
+                "command":{"type":"set_appearance", "character_id":work.character.id, "appearance":appearance}
+            })
+        };
+        let history = json!([
+            replace("color", 0, &colored), replace("brown", 1, selection),
+            {"command_id":"restore-color","expected_revision":2,"command":{"type":"undo"}},
+            {"command_id":"restore-brown","expected_revision":3,"command":{"type":"redo"}},
+            {"command_id":"restore-color-again","expected_revision":4,"command":{"type":"undo"}}
+        ]);
+        write(&command, &history);
+        success(cli(&["apply".as_ref(), &input, &command, &output]));
+        success(cli(&["validate".as_ref(), &output, &root()]));
+        success(cli(&["save".as_ref(), &output, &saved]));
+        assert_eq!(
+            std::fs::read(&output).unwrap(),
+            std::fs::read(&saved).unwrap()
+        );
+        let reopened = success(cli(&["describe-capabilities".as_ref(), &saved]));
+        assert_eq!(
+            reopened["cli_contract"]["set_appearance"]["current"],
+            colored
+        );
+        write(&command, &replace("reset", 5, selection));
+        success(cli(&["apply".as_ref(), &saved, &command, &output]));
+        assert_eq!(
+            success(cli(&["inspect".as_ref(), &output]))["character"]["appearance"],
+            *selection
+        );
+    }
+
+    let running = SceneDocument::from_profile(CharacterProfile::b1_running()).unwrap();
+    std::fs::write(&input, running.to_json().unwrap()).unwrap();
+    let caps = success(cli(&["describe-capabilities".as_ref(), &input]));
+    let contract = &caps["cli_contract"]["set_appearance"];
+    assert_eq!(contract["iris_srgb"]["compatible_asset_set_ids"], json!([]));
+    assert_eq!(contract["compatible_sets"].as_array().unwrap().len(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
