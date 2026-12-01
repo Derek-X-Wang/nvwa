@@ -3,9 +3,11 @@
 
 mod appearance;
 mod asset;
+mod eyebrow_assets;
 pub mod reference_motion;
 pub mod running;
 pub use appearance::*;
+pub use eyebrow_assets::*;
 mod b1;
 pub use b1::*;
 mod stage;

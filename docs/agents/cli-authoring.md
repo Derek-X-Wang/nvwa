@@ -134,7 +134,8 @@ the exact schema version, asset set ID and SHA-256 returned by discovery,
 and all three required booleans `skin`, `eyes`, `hair`. V1 uses appearance
 schema1. The eight-parameter V2 base uses appearance schema2. Work schema4
 keeps the original seven required appearance fields. Select any independent
-combination with at least one true; use `none` for no roles. GLB supports `none`.
+combination with at least one true, or select eyebrows alone on the standard V4
+lower-contour appearance. Use `none` for no roles. GLB supports `none`.
 The command uses the existing atomic transaction, retry, Undo and Redo rules.
 Unknown fields, missing/null values, duplicate keys, changed identities and
 unsupported backends reject without saving the batch.
@@ -153,11 +154,32 @@ Read `set_appearance.iris_srgb.compatible_asset_set_ids` in discovery for the
 eligible sets on the loaded backend. An empty list means iris color is
 unavailable. Read `set_appearance.current` for the saved selection and color.
 
+The standard V4 lower-contour appearance (short04, backend schema 5) also
+supports the fixed bilateral `eyebrow001` mesh. Add the `eyebrows` field
+to that appearance in a `set_appearance` command.
+
+```json
+{"eyebrows": {"shape": 100, "tone": 100}}
+```
+
+Both fields require integers from 0 through 100. Shape goes from the original
+fitted outline to a straighter outline. Tone goes from the original texture
+to cool gray. The controls are independent. Values of zero still select
+visible brows. Omit `eyebrows` in a replacement appearance to remove them.
+When all three boolean roles are off, use `{"type":"none"}` to clear the final
+role. You can combine brows with `iris_srgb` when eyes are on.
+
+Discovery lists supported sets in
+`cli_contract.set_appearance.eyebrows.compatible_asset_set_ids`. An empty
+list means this backend has no eyebrow fitting. Short01 and the running
+backend reject this field. Older strict readers reject Works containing it.
+
 `apply` and `save` edit portable metadata. `validate work.json asset_root`
 authenticates the fixed body asset and, when appearance is selected, its
 descriptor and every appearance payload, including unselected roles. Legacy
 sets have thirteen payloads; short01 has fourteen, including full original
-package metadata. The existing size limits still apply.
+package metadata. With eyebrows selected, validation also authenticates all
+four fixed eyebrow files under the same appearance size limits.
 These commands do not establish rendered appearance readiness.
 
 `set_appearance.compatible_sets` contains complete, typed appearance objects

@@ -73,7 +73,19 @@ pub(super) fn draw(ui: &mut egui::Ui, document: &SceneDocument) -> Option<Comman
     }
     let mut appearance = match set {
         Some(set) => {
-            CharacterAppearance::b1_cc0_for_set(&document.profile.backend, set, skin, eyes, hair)
+            let brows = if set.supports_eyebrows(&document.profile.backend) {
+                document.character.appearance.eyebrows()
+            } else {
+                None
+            };
+            CharacterAppearance::b1_cc0_for_set_with_eyebrows(
+                &document.profile.backend,
+                set,
+                skin,
+                eyes,
+                hair,
+                brows,
+            )
         }
         None => CharacterAppearance::b1_cc0_for(&document.profile.backend, skin, eyes, hair),
     }

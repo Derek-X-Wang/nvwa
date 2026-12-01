@@ -786,7 +786,7 @@ def pre_cli_level1_file(name):
     fixture = exp / CLI_LEVEL1_FIXTURES / name
     if name in CLI_LEVEL1_CHANGED:
         return fixture
-    for directory in ('pre-contact-target', 'pre-contact-fit', 'fixtures/pre-door-query', 'fixtures/pre-v4-iris-color'):
+    for directory in ('pre-contact-target', 'pre-contact-fit', 'fixtures/pre-door-query', 'fixtures/pre-v4-iris-color', 'fixtures/pre-v4-eyebrow001'):
         candidate = exp.parent / '72-b1-admission-controls' / directory / name
         if candidate.is_file():
             return candidate
@@ -1320,6 +1320,7 @@ FIT_HELPER_SHA = 'a29c145d9c2f0f17c17aa3996da996fb650059d5538e4f7e3158d754fc2ada
 FIT_BOOTSTRAP_SHA = '78af4b16327ac3c1e7952d45de96baa501cddebee38bd7c10a5c460ddaabf07b'
 DOOR_MANIFEST_SHA = '4aa7ec1417890e34cc99df6d13883aea1cd3c9794782a452836dfc722b3db158'
 IRIS_MANIFEST_SHA = '0cf813de4539b7f0249e7723631415e0be1965f9a365b9fc877c11314af64490'
+EYEBROW_MANIFEST_SHA = 'e4246cbbd97e2425937479ffc71bfc532ed7df3a60921350a4f11bb1aaedb2b8'
 TRAVEL_HELPER_SHA = '081847e1a9ebedfca49d0a34dcb1e27008116b8fe745552210dd165a011decc1'
 CONTACT_INTEGRATION_SHA = 'bf39b7c512809299510796adc836cc2084a22d801bfe974810317eb480f67181'
 
@@ -1356,6 +1357,8 @@ def integration_source_context(exp, cpu, root):
     )
     control_exp = exp.parent / '72-b1-admission-controls'
     iris_color = False
+    eyebrow_dir = root / 'assets/appearances/eyebrow001'
+    eyebrow = eyebrow_dir.exists() or eyebrow_dir.is_symlink()
     # Historical probes can copy current controls into their own test tree.
     if v15_present or control_exp.resolve() == fit.EXP or root / fit.EXP72 != control_exp:
         door_markers += (
@@ -1368,28 +1371,41 @@ def integration_source_context(exp, cpu, root):
             f'{fit.EXP72}/iris_source_context.py',
             f'{fit.EXP72}/test_iris_context.py',
         ))
+        eyebrow = eyebrow or any((root / name).exists() or (root / name).is_symlink() for name in (
+            f'{fit.EXP72}/input-context-v4-eyebrow001-v1.json',
+            f'{fit.EXP72}/eyebrow_source_context.py',
+            f'{fit.EXP72}/test_eyebrow_context.py',
+        ))
         # Historical motion-query probes copy the whole retained fixture pool.
         if v15_present:
             retained = root / fit.EXP72 / 'fixtures/pre-v4-iris-color'
             iris_color = iris_color or retained.exists() or retained.is_symlink()
+            retained = root / fit.EXP72 / 'fixtures/pre-v4-eyebrow001'
+            eyebrow = eyebrow or retained.exists() or retained.is_symlink()
     door_query = any((root / name).exists() or (root / name).is_symlink() for name in door_markers)
-    if contact_target or contact_fit or door_query or iris_color:
+    if contact_target or contact_fit or door_query or iris_color or eyebrow:
         integration = authenticated_module(regular_file(exp, '../72-b1-admission-controls/integration_context.py'), CONTACT_INTEGRATION_SHA)
     else:
         spec = importlib.util.spec_from_file_location('nvwa_integration_context73', exp.parent / '72-b1-admission-controls/integration_context.py')
         integration = importlib.util.module_from_spec(spec); spec.loader.exec_module(integration)
-    if v15_present or travel_query or contact_target or contact_fit or door_query or iris_color:
+    if v15_present or travel_query or contact_target or contact_fit or door_query or iris_color or eyebrow:
         _, previous = integration.expected(cli_level1_source_context(exp, cpu), chest_source_context(exp, cpu), '73')
-        if door_query or iris_color:
+        if door_query or iris_color or eyebrow:
             policy = regular_file(release, '../72-b1-admission-controls/input-context-door-query-v1.json').read_bytes()
             require(hashlib.sha256(policy).hexdigest() == DOOR_MANIFEST_SHA, 'door-query release manifest identity')
             door_path = regular_file(release, '../72-b1-admission-controls/door_query_source_context.py')
             door = authenticated_module(door_path, json.loads(policy)['after'][f'{fit.EXP72}/{door_path.name}']['sha256'])
-            if iris_color:
+            if iris_color or eyebrow:
                 iris_policy = regular_file(release, '../72-b1-admission-controls/input-context-v4-iris-color-v1.json').read_bytes()
                 require(hashlib.sha256(iris_policy).hexdigest() == IRIS_MANIFEST_SHA, 'iris-color release manifest identity')
                 path = regular_file(release, '../72-b1-admission-controls/iris_source_context.py')
                 iris = authenticated_module(path, json.loads(iris_policy)['after'][f'{fit.EXP72}/{path.name}']['sha256'])
+                if eyebrow:
+                    brow_policy = regular_file(release, '../72-b1-admission-controls/input-context-v4-eyebrow001-v1.json').read_bytes()
+                    require(hashlib.sha256(brow_policy).hexdigest() == EYEBROW_MANIFEST_SHA, 'eyebrow001 release manifest identity')
+                    path = regular_file(release, '../72-b1-admission-controls/eyebrow_source_context.py')
+                    brow = authenticated_module(path, json.loads(brow_policy)['after'][f'{fit.EXP72}/{path.name}']['sha256'])
+                    return brow.verify(root, travel, contact, fit, door, iris, previous, policy, iris_policy, brow_policy)
                 return iris.verify(root, travel, contact, fit, door, previous, policy, iris_policy)
             return door.verify(root, travel, contact, fit, previous, policy)
         if contact_fit:

@@ -519,3 +519,82 @@ fn lower_contour_exact_both_hairstyle_aliases_reach_current_cpu_appearance() {
         assert_eq!(uploaded_positions(&app), body);
     }
 }
+
+#[test]
+fn eyebrow001_open_edit_and_remove_preserve_body_and_independent_controls() {
+    use nvwa_core::{B1AppearanceSet, B1Eyebrows, CharacterAppearance, Command};
+    let (mut app, dir, _) = motion_app();
+    fill_lower_contour(&dir);
+    let mut doc =
+        SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character_lower_contour())
+            .unwrap();
+    let appearance = |shape, tone| {
+        CharacterAppearance::b1_cc0_for_set_with_eyebrows(
+            &doc.profile.backend,
+            B1AppearanceSet::V4,
+            false,
+            false,
+            false,
+            Some(B1Eyebrows { shape, tone }),
+        )
+        .unwrap()
+    };
+    doc.character.appearance = appearance(0, 0);
+    open_ready(&mut app, doc.clone());
+    let original = crate::appearance_snapshot(app.world_mut()).unwrap();
+    let brow = &original["accessories"][0];
+    assert_eq!(brow["name"], "eyebrows");
+    assert_eq!(brow["source_vertices"], 124);
+    assert_eq!(brow["triangles"], 192);
+    assert_eq!(brow["alpha_mode"], "Blend");
+    assert_eq!(brow["double_sided"], true);
+    assert_eq!(
+        brow["texture"]["decoded_rgba_sha256"],
+        "08358a65166d7adf58fbcca43a7da11c3260feb8f7a92ef69fa23c7774e86186"
+    );
+    assert_eq!(
+        crate::appearance::test_influence_bone_names(app.world(), "eyebrows").unwrap(),
+        std::collections::BTreeSet::from(["head".to_string()])
+    );
+    let mut edit = |selection| {
+        app.world_mut()
+            .resource_mut::<EditorState>()
+            .apply(Command::SetAppearance {
+                character_id: doc.character.id.clone(),
+                appearance: selection,
+            })
+            .unwrap();
+        crate::appearance::update(app.world_mut());
+        let result = crate::appearance_snapshot(app.world_mut()).unwrap();
+        assert_eq!(result["body_entity"], original["body_entity"]);
+        assert_eq!(
+            result["body_positions_sha256"],
+            original["body_positions_sha256"]
+        );
+        result
+    };
+    let tint_only = edit(appearance(0, 100));
+    let tinted = &tint_only["accessories"][0];
+    // Independently baked from original RGBA bytes at the 17% linear-light endpoint.
+    assert_eq!(
+        tinted["texture"]["decoded_rgba_sha256"],
+        "3256c0108c4c1f3e3d72e45c490bb7c591ae04acd7bf8736c7cdaa505c466176"
+    );
+    assert_eq!(tinted["positions_sha256"], brow["positions_sha256"]);
+    let both = edit(appearance(100, 100));
+    let shaped = &both["accessories"][0];
+    assert_ne!(shaped["positions_sha256"], tinted["positions_sha256"]);
+    for key in ["uv_sha256", "indices_sha256", "source_map_sha256"] {
+        assert_eq!(shaped[key], brow[key]);
+    }
+    assert_eq!(
+        shaped["texture"]["decoded_rgba_sha256"],
+        tinted["texture"]["decoded_rgba_sha256"]
+    );
+    let removed = edit(CharacterAppearance::None);
+    assert_eq!(removed["accessories"], serde_json::json!([]));
+    assert!(!app.world().iter_entities().any(|e| {
+        e.get::<Name>()
+            .is_some_and(|name| name.as_str() == "B1 saved eyebrows")
+    }));
+}

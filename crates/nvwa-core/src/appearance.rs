@@ -97,9 +97,11 @@ impl B1AppearanceSet {
     }
     /// Iris color is admitted only on the lower-contour backend with this exact set.
     pub fn supports_iris_srgb(self, backend: &CharacterBackend) -> bool {
-        self.has_colorable_irises()
-            && matches!(backend, CharacterBackend::B1Cpu { schema_version: 5, asset_id }
-                if asset_id == B1AssetVersion::V4.asset_id())
+        self.has_colorable_irises() && is_v4_lower_contour(backend)
+    }
+    /// The standard lower-contour appearance has the fixed eyebrow001 fitting.
+    pub fn supports_eyebrows(self, backend: &CharacterBackend) -> bool {
+        self == Self::V4 && is_v4_lower_contour(backend)
     }
     pub const fn schema_version(self) -> u32 {
         match self {
@@ -154,6 +156,11 @@ impl B1AppearanceSet {
         }
     }
 }
+fn is_v4_lower_contour(backend: &CharacterBackend) -> bool {
+    matches!(backend, CharacterBackend::B1Cpu { schema_version: 5, asset_id }
+        if asset_id == B1AssetVersion::V4.asset_id())
+}
+
 pub const B1_APPEARANCE_MAX_MANIFEST_BYTES: usize = 32 * 1024;
 pub const B1_APPEARANCE_MAX_ASSET_BYTES: usize = 4 * 1024 * 1024;
 pub const B1_APPEARANCE_MAX_TOTAL_ASSET_BYTES: usize = 8 * 1024 * 1024;
@@ -161,6 +168,16 @@ pub const B1_APPEARANCE_MAX_TOTAL_ASSET_BYTES: usize = 8 * 1024 * 1024;
 /// SHA-256 identity for caller-owned appearance descriptor and payload bytes.
 pub fn appearance_sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Bilateral eyebrow001 controls, expressed as integer percentages (0..=100).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct B1Eyebrows {
+    /// From the original fitted shape to the straight shape.
+    pub shape: u8,
+    /// From the original texture tone to cool gray.
+    pub tone: u8,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -177,6 +194,8 @@ pub enum CharacterAppearance {
         hair: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         iris_srgb: Option<[u8; 3]>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        eyebrows: Option<B1Eyebrows>,
     },
 }
 
@@ -184,6 +203,26 @@ fn present_iris_srgb<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<[u8; 3]>, D::Error> {
     <[u8; 3]>::deserialize(deserializer).map(Some)
+}
+
+// Require a JSON object. A derived struct decoder also accepts positional arrays.
+fn present_eyebrows<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<B1Eyebrows>, D::Error> {
+    struct Object;
+    impl<'de> serde::de::Visitor<'de> for Object {
+        type Value = B1Eyebrows;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an eyebrows object with shape and tone")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            B1Eyebrows::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        }
+    }
+    deserializer.deserialize_map(Object).map(Some)
 }
 
 impl<'de> Deserialize<'de> for CharacterAppearance {
@@ -205,6 +244,8 @@ impl<'de> Deserialize<'de> for CharacterAppearance {
                 hair: bool,
                 #[serde(default, deserialize_with = "present_iris_srgb")]
                 iris_srgb: Option<[u8; 3]>,
+                #[serde(default, deserialize_with = "present_eyebrows")]
+                eyebrows: Option<B1Eyebrows>,
             },
         }
         let appearance = match Wire::deserialize(deserializer)? {
@@ -217,6 +258,7 @@ impl<'de> Deserialize<'de> for CharacterAppearance {
                 eyes,
                 hair,
                 iris_srgb,
+                eyebrows,
             } => Self::B1Cc0 {
                 schema_version,
                 asset_set_id,
@@ -225,6 +267,7 @@ impl<'de> Deserialize<'de> for CharacterAppearance {
                 eyes,
                 hair,
                 iris_srgb,
+                eyebrows,
             },
         };
         appearance.validate().map_err(serde::de::Error::custom)?;
@@ -246,6 +289,7 @@ impl CharacterAppearance {
             eyes,
             hair,
             iris_srgb: None,
+            eyebrows: None,
         }
     }
 
@@ -282,6 +326,17 @@ impl CharacterAppearance {
         eyes: bool,
         hair: bool,
     ) -> Result<Self> {
+        Self::b1_cc0_for_set_with_eyebrows(backend, set, skin, eyes, hair, None)
+    }
+
+    pub fn b1_cc0_for_set_with_eyebrows(
+        backend: &CharacterBackend,
+        set: B1AppearanceSet,
+        skin: bool,
+        eyes: bool,
+        hair: bool,
+        eyebrows: Option<B1Eyebrows>,
+    ) -> Result<Self> {
         backend.validate()?;
         if backend.b1_asset_version() != Some(set.base()) {
             return Err(CoreError::new(
@@ -289,10 +344,10 @@ impl CharacterAppearance {
                 "B1 CC0 appearance requires its exact versioned B1 base",
             ));
         }
-        if !(skin || eyes || hair) {
+        if !(skin || eyes || hair) && eyebrows.is_none() {
             return Ok(Self::None);
         }
-        Ok(Self::B1Cc0 {
+        let appearance = Self::B1Cc0 {
             schema_version: set.schema_version(),
             asset_set_id: set.asset_id().into(),
             asset_set_sha256: set.manifest_sha256().into(),
@@ -300,7 +355,10 @@ impl CharacterAppearance {
             eyes,
             hair,
             iris_srgb: None,
-        })
+            eyebrows,
+        };
+        appearance.validate_for(backend)?;
+        Ok(appearance)
     }
 
     pub fn b1_set(&self) -> Option<B1AppearanceSet> {
@@ -395,6 +453,13 @@ impl CharacterAppearance {
         }
     }
 
+    pub fn eyebrows(&self) -> Option<B1Eyebrows> {
+        match self {
+            Self::None => None,
+            Self::B1Cc0 { eyebrows, .. } => *eyebrows,
+        }
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         if let Self::B1Cc0 {
             schema_version,
@@ -422,7 +487,20 @@ impl CharacterAppearance {
                     "iris_srgb requires enabled eyes in the V4 short04 or short01 appearance set",
                 ));
             }
-            if !(*skin || *eyes || *hair) {
+            if let Some(brows) = self.eyebrows() {
+                if set != B1AppearanceSet::V4 {
+                    return Err(CoreError::new(
+                        "invalid_appearance",
+                        "eyebrows require the V4 short04 appearance set",
+                    ));
+                }
+                if brows.shape > 100 || brows.tone > 100 {
+                    return Err(CoreError::new(
+                        "invalid_appearance",
+                        "eyebrow shape and tone must each be an integer from 0 to 100",
+                    ));
+                }
+            } else if !(*skin || *eyes || *hair) {
                 return Err(CoreError::new(
                     "invalid_appearance",
                     "B1 CC0 requires at least one selected role; use none for no appearance",
@@ -440,6 +518,12 @@ impl CharacterAppearance {
                 return Err(CoreError::new(
                     "unsupported_character_operation",
                     "B1 CC0 appearance requires its exact versioned B1 base",
+                ));
+            }
+            if self.eyebrows().is_some() && !set.supports_eyebrows(backend) {
+                return Err(CoreError::new(
+                    "unsupported_character_operation",
+                    "eyebrows require the V4 lower-contour backend (schema 5)",
                 ));
             }
             if self.iris_srgb().is_some() && !set.supports_iris_srgb(backend) {

@@ -1,6 +1,7 @@
 //! Saved appearance binds only the current production B1 body. It owns every
 //! generated accessory mesh/material/image and restores the original body UV/material.
 mod assets;
+mod eyebrows;
 mod geometry;
 use crate::{
     EditorState, RuntimeStatus,
@@ -11,12 +12,13 @@ use crate::{
 };
 use bevy::{
     asset::RenderAssetUsages,
+    light::NotShadowCaster,
     math::DMat4,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
     render::render_resource::{Face, TextureFormat},
 };
-use nvwa_core::{B1AppearanceSet, CharacterAppearance, appearance_sha256};
+use nvwa_core::{B1AppearanceSet, B1Eyebrows, CharacterAppearance, appearance_sha256};
 use serde_json::{Value, json};
 
 #[derive(Resource, Clone, Debug, Default)]
@@ -43,6 +45,7 @@ struct Key {
     mesh: Handle<Mesh>,
     flags: (bool, bool, bool),
     iris_srgb: Option<[u8; 3]>,
+    eyebrows: Option<B1Eyebrows>,
 }
 impl Key {
     fn new(frame: &AppearanceFrame, appearance: &CharacterAppearance) -> Self {
@@ -54,6 +57,7 @@ impl Key {
             mesh: frame.mesh.clone(),
             flags: appearance.b1_flags().unwrap_or((false, false, false)),
             iris_srgb: appearance.iris_srgb(),
+            eyebrows: appearance.eyebrows(),
         }
     }
 
@@ -79,8 +83,23 @@ struct SkinBinding {
     original_uv: Option<VertexAttributeValues>,
     uv: Vec<[f32; 2]>,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Eyes,
+    Hair,
+    Eyebrows,
+}
+impl Role {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Eyes => "eyes",
+            Self::Hair => "hair",
+            Self::Eyebrows => "eyebrows",
+        }
+    }
+}
 struct Live {
-    name: &'static str,
+    role: Role,
     entity: Entity,
     mesh: Handle<Mesh>,
     material: Handle<StandardMaterial>,
@@ -89,7 +108,6 @@ struct Live {
     normals: Vec<[f64; 3]>,
     weights: Vec<Vec<(usize, f64)>>,
     obj: geometry::Obj,
-    hair: bool,
 }
 #[derive(Resource, Default)]
 pub(super) struct AppearanceRuntime {
@@ -122,15 +140,20 @@ fn texture(world: &mut World, image: Image, size: u32) -> Result<Texture, String
     })
 }
 /// All material policy lives here so a reviewed future policy has one boundary.
-fn accessory_material(image: Handle<Image>, hair: bool) -> StandardMaterial {
+fn accessory_material(image: Handle<Image>, role: Role) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::WHITE,
         base_color_texture: Some(image),
-        perceptual_roughness: 0.7,
+        perceptual_roughness: if role == Role::Eyebrows { 0.82 } else { 0.7 },
+        reflectance: if role == Role::Eyebrows { 0.0 } else { 0.5 },
         metallic: 0.,
-        alpha_mode: AlphaMode::Mask(0.5),
-        cull_mode: if hair { None } else { Some(Face::Back) },
-        double_sided: hair,
+        alpha_mode: if role == Role::Eyebrows {
+            AlphaMode::Blend
+        } else {
+            AlphaMode::Mask(0.5)
+        },
+        cull_mode: (role == Role::Eyes).then_some(Face::Back),
+        double_sided: role != Role::Eyes,
         ..default()
     }
 }
@@ -213,10 +236,10 @@ type PreparedAccessory = (
 fn prepare(
     frame: &AppearanceFrame,
     fit: &AppearanceFit,
-    set: B1AppearanceSet,
-    flags: (bool, bool, bool),
-    iris_srgb: Option<[u8; 3]>,
+    key: &Key,
 ) -> Result<(Option<Image>, Vec<PreparedAccessory>), String> {
+    let set = key.set.ok_or("appearance: selected set absent")?;
+    let flags = key.flags;
     let matrices = matrices(frame)?;
     // Decode, fit, transfer, and skin every selected role before allocating or publishing.
     let skin_image = if flags.0 {
@@ -231,26 +254,42 @@ fn prepare(
         None
     };
     let mut prepared = vec![];
-    if flags.1 || flags.2 {
+    if flags.1 || flags.2 || key.eyebrows.is_some() {
         let cage = geometry::cage(&fit.source_ids, &fit.rest)?;
-        let source = geometry::weights(
-            &frame
-                .bones
-                .iter()
-                .map(|b| b.name.clone())
-                .collect::<Vec<_>>(),
-        )?;
-        for p in geometry::prepare(set)?
-            .into_iter()
-            .filter(|p| if p.hair { flags.2 } else { flags.1 })
-        {
-            let (rest, _scales) = geometry::fit(&p.mapping, &cage)?;
+        let bone_names: Vec<_> = frame.bones.iter().map(|b| b.name.clone()).collect();
+        let source = geometry::weights(&bone_names)?;
+        let mut accessories = geometry::prepare(set, flags.1, flags.2)?;
+        if key.eyebrows.is_some() {
+            if set != B1AppearanceSet::V4 {
+                return Err("appearance: eyebrow001 requires the standard V4 set".into());
+            }
+            accessories.push(geometry::prepare_eyebrows()?);
+        }
+        for p in accessories {
+            let (mut rest, _scales) = geometry::fit(&p.mapping, &cage)?;
             let weights = geometry::transfer(&p.mapping, &source)?;
+            let mut image = assets::decode(p.png, p.size)?;
+            if let Some(brows) = key.eyebrows.filter(|_| p.role == Role::Eyebrows) {
+                let head = bone_names
+                    .iter()
+                    .position(|name| name == "head")
+                    .ok_or("appearance: eyebrow head bone absent")?;
+                if weights.iter().any(|row| row.as_slice() != [(head, 1.0)]) {
+                    return Err("appearance: eyebrow001 requires head-only weights".into());
+                }
+                eyebrows::shape(&mut rest, fit, brows.shape)?;
+                eyebrows::tint(
+                    image
+                        .data
+                        .as_mut()
+                        .ok_or("appearance: decoded eyebrow pixels absent")?,
+                    brows.tone,
+                );
+            }
             let normals = geometry::source_normals(&rest, &p.obj)?;
             let (positions, posed_normals) = geometry::skin(&rest, &normals, &weights, &matrices)?;
-            let mut image = assets::decode(p.png, p.size)?;
-            if p.name == "eyes"
-                && let Some(color) = iris_srgb
+            if p.role == Role::Eyes
+                && let Some(color) = key.iris_srgb
             {
                 assets::tint_brown_iris(
                     image
@@ -271,7 +310,7 @@ pub(super) fn preflight(
     fit: &AppearanceFit,
     appearance: &CharacterAppearance,
 ) -> Result<(), String> {
-    if let Some(flags) = appearance.b1_flags() {
+    if appearance.b1_flags().is_some() {
         let set = appearance
             .b1_set()
             .ok_or("appearance: invalid selected set")?;
@@ -279,7 +318,7 @@ pub(super) fn preflight(
             return Err("appearance: candidate base/set identity mismatch".into());
         }
         assets::authenticate(set)?;
-        let _ = prepare(frame, fit, set, flags, appearance.iris_srgb())?;
+        let _ = prepare(frame, fit, &Key::new(frame, appearance))?;
     }
     Ok(())
 }
@@ -309,7 +348,7 @@ fn build(
         .ok_or("appearance: current body mesh absent")?
         .attribute(Mesh::ATTRIBUTE_UV_0)
         .cloned();
-    let (skin_image, prepared) = prepare(frame, &fit, set, key.flags, key.iris_srgb)?;
+    let (skin_image, prepared) = prepare(frame, &fit, key)?;
     if let Some(image) = skin_image {
         let texture = texture(world, image, 2048)?;
         let mut material = baseline;
@@ -341,7 +380,7 @@ fn build(
         let texture = texture(world, image, p.size)?;
         let material = world
             .resource_mut::<Assets<StandardMaterial>>()
-            .add(accessory_material(texture.handle.clone(), p.hair));
+            .add(accessory_material(texture.handle.clone(), p.role));
         let mut mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::default(),
@@ -367,15 +406,18 @@ fn build(
         let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
         let entity = world
             .spawn((
-                Name::new(format!("B1 saved {}", p.name)),
+                Name::new(format!("B1 saved {}", p.role.name())),
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material.clone()),
                 Transform::from_matrix(frame.placement),
                 GlobalTransform::from(frame.placement),
             ))
             .id();
+        if p.role == Role::Eyebrows {
+            world.entity_mut(entity).insert(NotShadowCaster);
+        }
         state.live.push(Live {
-            name: p.name,
+            role: p.role,
             entity,
             mesh,
             material,
@@ -384,7 +426,6 @@ fn build(
             normals,
             weights,
             obj: p.obj,
-            hair: p.hair,
         });
     }
     state.key = Some(key.clone());
@@ -477,7 +518,7 @@ fn observe_live(world: &World, live: &Live, pixels: bool) -> Result<Value, Strin
         .resource::<Assets<StandardMaterial>>()
         .get(&live.material)
         .ok_or("appearance: accessory material absent")?;
-    let expected = accessory_material(live.texture.handle.clone(), live.hair);
+    let expected = accessory_material(live.texture.handle.clone(), live.role);
     if material.base_color != expected.base_color
         || material.base_color_texture != expected.base_color_texture
         || material.perceptual_roughness != expected.perceptual_roughness
@@ -485,11 +526,13 @@ fn observe_live(world: &World, live: &Live, pixels: bool) -> Result<Value, Strin
         || material.alpha_mode != expected.alpha_mode
         || material.cull_mode != expected.cull_mode
         || material.double_sided != expected.double_sided
+        || material.reflectance != expected.reflectance
+        || (live.role == Role::Eyebrows && world.get::<NotShadowCaster>(live.entity).is_none())
     {
         return Err("appearance: accessory material policy/binding changed".into());
     }
     Ok(
-        json!({"name":live.name,"entity":format!("{:?}",live.entity),"mesh_handle":format!("{:?}",live.mesh.id()),"material_handle":format!("{:?}",live.material.id()),"base_color":format!("{:?}",material.base_color),"roughness":material.perceptual_roughness,"metallic":material.metallic,"alpha_mode":format!("{:?}",material.alpha_mode),"cull_mode":format!("{:?}",material.cull_mode),"double_sided":material.double_sided,"texture":observe_texture(world,&live.texture,pixels)?}),
+        json!({"name":live.role.name(),"entity":format!("{:?}",live.entity),"mesh_handle":format!("{:?}",live.mesh.id()),"material_handle":format!("{:?}",live.material.id()),"base_color":format!("{:?}",material.base_color),"roughness":material.perceptual_roughness,"metallic":material.metallic,"alpha_mode":format!("{:?}",material.alpha_mode),"cull_mode":format!("{:?}",material.cull_mode),"double_sided":material.double_sided,"texture":observe_texture(world,&live.texture,pixels)?}),
     )
 }
 fn stream(
@@ -762,7 +805,7 @@ pub(super) fn update(world: &mut World) {
                         (|| {
                             if state.key.as_ref() != Some(&key) {
                                 dispose(world, &mut state)?;
-                                if key.flags != (false, false, false) {
+                                if key.set.is_some() {
                                     build(world, &mut state, &frame, &key)?;
                                 } else {
                                     state.key = Some(key.clone());
@@ -986,7 +1029,7 @@ pub(super) fn test_influence_bone_names(
     let live = state
         .live
         .iter()
-        .find(|live| live.name == role)
+        .find(|live| live.role.name() == role)
         .ok_or("test role is not bound")?;
     live.weights
         .iter()
@@ -1010,7 +1053,7 @@ mod tests {
         world.init_resource::<Assets<StandardMaterial>>();
         world.init_resource::<Assets<Image>>();
         let image = assets::decode(
-            geometry::prepare(B1AppearanceSet::V1)
+            geometry::prepare(B1AppearanceSet::V1, true, true)
                 .unwrap()
                 .remove(0)
                 .png,
@@ -1020,7 +1063,7 @@ mod tests {
         let texture = texture(&mut world, image, 1024).unwrap();
         let material = world
             .resource_mut::<Assets<StandardMaterial>>()
-            .add(accessory_material(texture.handle.clone(), false));
+            .add(accessory_material(texture.handle.clone(), Role::Eyes));
         let obj = geometry::Obj {
             count: 3,
             pairs: vec![(0, 0), (1, 1), (2, 2)],
@@ -1090,7 +1133,7 @@ mod tests {
                 .collect(),
         };
         let live = Live {
-            name: "eyes",
+            role: Role::Eyes,
             entity,
             mesh,
             material,
@@ -1099,7 +1142,6 @@ mod tests {
             normals: vec![[0., 0., 1.]; 3],
             weights: vec![vec![(0, 1.)]; 3],
             obj,
-            hair: false,
         };
         let state = AppearanceRuntime {
             key: Some(Key::new(
@@ -1257,6 +1299,7 @@ mod tests {
         );
         let fit = AppearanceFit {
             source_ids: vec![0],
+            visible_indices: vec![],
             rest: vec![[0., 0., 0.]],
             uv: vec![[0., 0.]],
         };
@@ -1486,7 +1529,7 @@ pub(super) fn prepare_running(
             .unwrap_or_else(|| mesh.attribute(Mesh::ATTRIBUTE_UV_0).cloned());
         let (skin, accessories) = if let Some(set) = key.set {
             assets::authenticate(set)?;
-            prepare(frame, fit, set, key.flags, key.iris_srgb)?
+            prepare(frame, fit, &key)?
         } else {
             (None, Vec::new())
         };
@@ -1576,7 +1619,7 @@ pub(super) fn commit_running(world: &mut World, plan: RunningAppearancePlan) {
             let texture = texture(world, image, p.size).expect("prepared accessory pixels");
             let material = world
                 .resource_mut::<Assets<StandardMaterial>>()
-                .add(accessory_material(texture.handle.clone(), p.hair));
+                .add(accessory_material(texture.handle.clone(), p.role));
             let mut mesh = Mesh::new(
                 PrimitiveTopology::TriangleList,
                 RenderAssetUsages::default(),
@@ -1600,7 +1643,7 @@ pub(super) fn commit_running(world: &mut World, plan: RunningAppearancePlan) {
             let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
             let entity = world
                 .spawn((
-                    Name::new(format!("B1 saved {}", p.name)),
+                    Name::new(format!("B1 saved {}", p.role.name())),
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(material.clone()),
                     Transform::from_matrix(plan.placement),
@@ -1608,8 +1651,11 @@ pub(super) fn commit_running(world: &mut World, plan: RunningAppearancePlan) {
                 ))
                 .id();
             published_buffers.push((entity, mesh.clone(), published_positions, published_normals));
+            if p.role == Role::Eyebrows {
+                world.entity_mut(entity).insert(NotShadowCaster);
+            }
             state.live.push(Live {
-                name: p.name,
+                role: p.role,
                 entity,
                 mesh,
                 material,
@@ -1618,7 +1664,6 @@ pub(super) fn commit_running(world: &mut World, plan: RunningAppearancePlan) {
                 normals,
                 weights,
                 obj: p.obj,
-                hair: p.hair,
             });
         }
         state.key = Some(plan.key.clone());

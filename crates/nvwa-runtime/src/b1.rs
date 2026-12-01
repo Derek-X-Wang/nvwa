@@ -6713,6 +6713,7 @@ pub(super) struct AppearanceFrame {
     pub bones: Vec<BoneFrame>,
 }
 pub(super) struct AppearanceFit {
+    pub visible_indices: Vec<usize>,
     pub source_ids: Vec<u16>,
     pub rest: Vec<[f32; 3]>,
     pub uv: Vec<[f32; 2]>,
@@ -6901,6 +6902,7 @@ fn appearance_fit_for_session(
         return Err("appearance: fitted/display full-rest correspondence mismatch".into());
     }
     Ok(AppearanceFit {
+        visible_indices: visible.clone(),
         source_ids: ids,
         rest,
         uv,

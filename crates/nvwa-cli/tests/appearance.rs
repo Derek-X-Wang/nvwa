@@ -411,13 +411,9 @@ fn real_short01_all_roles_roundtrip_and_failed_batch_preserve_full_work() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn real_short01_validation_authenticates_descriptor_and_all_fourteen_payloads_even_off_roles() {
-    let dir = directory("short01-tamper");
-    let assets = dir.join("assets");
-    let set = B1AppearanceSet::V2Short01;
+fn copy_appearance_assets(assets: &Path, set: B1AppearanceSet) {
     let appearance = B1AppearanceManifest::from_bytes_for(set, set.manifest_bytes()).unwrap();
-    let base = B1AssetVersion::V2;
+    let base = set.base();
     let body = B1AssetManifest::from_bytes_for(base, base.manifest_bytes()).unwrap();
     for (descriptor, files) in [
         (
@@ -439,6 +435,15 @@ fn real_short01_validation_authenticates_descriptor_and_all_fourteen_payloads_ev
             std::fs::copy(root().join(parent).join(path), target).unwrap();
         }
     }
+}
+
+#[test]
+fn real_short01_validation_authenticates_descriptor_and_all_fourteen_payloads_even_off_roles() {
+    let dir = directory("short01-tamper");
+    let assets = dir.join("assets");
+    let set = B1AppearanceSet::V2Short01;
+    copy_appearance_assets(&assets, set);
+    let appearance = B1AppearanceManifest::from_bytes_for(set, set.manifest_bytes()).unwrap();
     let mut document = SceneDocument::from_profile(CharacterProfile::b1_character()).unwrap();
     document.character.appearance =
         CharacterAppearance::b1_cc0_for_set(&document.profile.backend, set, true, false, false)
@@ -530,5 +535,113 @@ fn iris_srgb_discovery_apply_save_history_and_reset_for_both_exact_sets() {
     let contract = &caps["cli_contract"]["set_appearance"];
     assert_eq!(contract["iris_srgb"]["compatible_asset_set_ids"], json!([]));
     assert_eq!(contract["compatible_sets"].as_array().unwrap().len(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn eyebrows_discovery_apply_undo_redo_save_and_validate_the_four_selected_files() {
+    let dir = directory("eyebrows");
+    let assets = dir.join("assets");
+    let input = dir.join("input.json");
+    let output = dir.join("output.json");
+    let saved = dir.join("saved.json");
+    let request = dir.join("request.json");
+    let work = SceneDocument::from_profile(CharacterProfile::b1_character_lower_contour()).unwrap();
+    std::fs::write(&input, work.to_json().unwrap()).unwrap();
+    let caps = success(cli(&["describe-capabilities".as_ref(), &input]));
+    let contract = &caps["cli_contract"]["set_appearance"];
+    assert_eq!(
+        contract["eyebrows"]["compatible_asset_set_ids"],
+        json!([B1_V4_APPEARANCE_ID])
+    );
+    let original = contract["compatible_sets"][0].clone();
+    assert!(original.get("eyebrows").is_none());
+    let mut selected = original.clone();
+    selected["eyebrows"] = contract["eyebrows"]["example"].clone();
+    selected["iris_srgb"] = json!([17, 41, 66]);
+    let replace = |id, rev, value: &Value| {
+        json!({"command_id":id,"expected_revision":rev,
+        "command":{"type":"set_appearance","character_id":work.character.id,"appearance":value}})
+    };
+    let first = replace("selected", 0, &selected);
+    write(
+        &request,
+        &json!([
+            first, first, replace("clear",1,&original),
+            {"command_id":"back","expected_revision":2,"command":{"type":"undo"}},
+            {"command_id":"forward","expected_revision":3,"command":{"type":"redo"}},
+            {"command_id":"back-again","expected_revision":4,"command":{"type":"undo"}}
+        ]),
+    );
+    let applied = success(cli(&["apply".as_ref(), &input, &request, &output]));
+    assert_eq!(applied[1]["duplicate"], true);
+    success(cli(&["save".as_ref(), &output, &saved]));
+    assert_eq!(
+        std::fs::read(&output).unwrap(),
+        std::fs::read(&saved).unwrap()
+    );
+    assert_eq!(
+        success(cli(&["inspect".as_ref(), &saved]))["character"]["appearance"],
+        selected
+    );
+    let sentinel = std::fs::read(&output).unwrap();
+    let mut invalid = selected.clone();
+    invalid["eyebrows"]["tone"] = json!(101);
+    write(
+        &request,
+        &json!([
+            replace("clear", 5, &original),
+            replace("invalid", 6, &invalid)
+        ]),
+    );
+    rejected(
+        cli(&["apply".as_ref(), &saved, &request, &output]),
+        "invalid_appearance",
+    );
+    assert_eq!(std::fs::read(&output).unwrap(), sentinel);
+
+    copy_appearance_assets(&assets, B1AppearanceSet::V4);
+    write(&request, &replace("clear", 5, &original));
+    success(cli(&["apply".as_ref(), &saved, &request, &output]));
+    assert_eq!(
+        success(cli(&["inspect".as_ref(), &output]))["character"]["appearance"],
+        original
+    );
+    success(cli(&["validate".as_ref(), &output, &assets]));
+    rejected(
+        cli(&["validate".as_ref(), &saved, &assets]),
+        "asset_missing",
+    );
+    for (relative, _, _) in B1_EYEBROW_FILES {
+        let path = assets.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(root().join(relative), path).unwrap();
+    }
+    success(cli(&["validate".as_ref(), &saved, &assets]));
+    for (relative, _, _) in B1_EYEBROW_FILES {
+        let path = assets.join(relative);
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[0] ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        rejected(
+            cli(&["validate".as_ref(), &saved, &assets]),
+            "asset_hash_mismatch",
+        );
+        std::fs::copy(root().join(relative), path).unwrap();
+    }
+
+    let running = SceneDocument::from_profile(CharacterProfile::b1_running()).unwrap();
+    std::fs::write(&input, running.to_json().unwrap()).unwrap();
+    let caps = success(cli(&["describe-capabilities".as_ref(), &input]));
+    assert_eq!(
+        caps["cli_contract"]["set_appearance"]["eyebrows"]["compatible_asset_set_ids"],
+        json!([])
+    );
+    selected.as_object_mut().unwrap().remove("iris_srgb");
+    write(&request, &replace("unsupported", 0, &selected));
+    rejected(
+        cli(&["apply".as_ref(), &input, &request, &output]),
+        "unsupported_character_operation",
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }

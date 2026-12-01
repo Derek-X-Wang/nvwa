@@ -11,6 +11,7 @@ import contact_fit_source_context as fit
 import contact_target_source_context as contact
 import door_query_source_context as door
 import iris_source_context as iris
+import eyebrow_source_context as eyebrow
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,19 +50,26 @@ def source_names(root, receipts):
     return names
 
 
+def link_iris_source(destination, receipts):
+    _link_predecessors(destination, receipts, (eyebrow,))
+
+
 def link_door_source(destination, receipts, *, rewind_door=False):
-    before = json.loads((ROOT / iris.MANIFEST).read_bytes())['before']
-    added = {name for name, pin in before.items() if pin is None}
-    names = source_names(ROOT, receipts) - added - {iris.MANIFEST}
-    if rewind_door:
-        names -= door.ADDED | {door.MANIFEST}
-    for name in names:
-        if rewind_door and name in door.CHANGED:
-            source = ROOT / door.RETAINED / name
-        elif name in before:
-            source = ROOT / iris.RETAINED / name
-        else:
-            source = ROOT / name
+    layers = (eyebrow, iris, door) if rewind_door else (eyebrow, iris)
+    _link_predecessors(destination, receipts, layers)
+
+
+def _link_predecessors(destination, receipts, layers):
+    sources = {name: ROOT / name for name in source_names(ROOT, receipts)}
+    for layer in layers:
+        before = json.loads(sources.pop(layer.MANIFEST).read_bytes())['before']
+        for name, pin in before.items():
+            if pin is not None:
+                sources[name] = sources[f'{layer.RETAINED}/{name}']
+        for name, pin in before.items():
+            if pin is None:
+                del sources[name]
+    for name, source in sources.items():
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
         os.link(source, target)
