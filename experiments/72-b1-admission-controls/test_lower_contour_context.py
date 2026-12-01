@@ -28,6 +28,9 @@ class LowerContourContext(unittest.TestCase):
         ROOT = Path(cls.temporary.name)
         cls.addClassCleanup(lambda: globals().__setitem__('ROOT', live))
         retained = (runner.pre_waist_sources(cls.pins) | runner.pre_cpu_sources(cls.pins)) | runner.pre_motion_query_sources(cls.pins) | runner.pre_running_sources(cls.pins)
+        # The optional brow changed the geometry reader after this frozen cohort.
+        geometry = 'crates/nvwa-runtime/src/appearance/geometry.rs'
+        retained[geometry] = runner.pre_cli_level1_file(geometry).read_bytes()
         for name in cls.pins['files']:
             path = ROOT / name
             path.parent.mkdir(parents=True, exist_ok=True)
