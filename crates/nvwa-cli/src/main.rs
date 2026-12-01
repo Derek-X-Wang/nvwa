@@ -3,10 +3,10 @@
 mod motion_query;
 use nvwa_core::{
     B1_APPEARANCE_MAX_ASSET_BYTES, B1_APPEARANCE_MAX_MANIFEST_BYTES,
-    B1_APPEARANCE_MAX_TOTAL_ASSET_BYTES, B1_DIAGNOSTIC_POSES, B1_MAX_ASSET_BYTES,
+    B1_APPEARANCE_MAX_TOTAL_ASSET_BYTES, B1_DIAGNOSTIC_POSES, B1_EYEBROW_FILES, B1_MAX_ASSET_BYTES,
     B1_MAX_MANIFEST_BYTES, B1_MAX_TOTAL_ASSET_BYTES, B1AppearanceManifest, B1AppearanceSet,
     B1AssetManifest, B1AssetVersion, CharacterAppearance, CharacterProfile, Command,
-    CommandEnvelope, CoreError, Editor, SceneDocument,
+    CommandEnvelope, CoreError, Editor, SceneDocument, verify_b1_eyebrow_file,
 };
 use std::path::{Path, PathBuf};
 #[cfg(feature = "cpu-render")]
@@ -180,6 +180,22 @@ fn validate_assets(document: &SceneDocument, root: &Path) -> Result<(), CoreErro
             }
             // Authenticate every shipped payload, even when its role is off.
             manifest.validate_file_bytes(path, &bytes)?;
+        }
+        if document.character.appearance.eyebrows().is_some() {
+            for (path, _, size) in B1_EYEBROW_FILES {
+                // Each compile-time identity also bounds its read within the remaining budget.
+                let limit = size
+                    .min(B1_APPEARANCE_MAX_ASSET_BYTES)
+                    .min(B1_APPEARANCE_MAX_TOTAL_ASSET_BYTES - total);
+                let bytes = read_asset(root, Path::new(path), limit)?;
+                if !verify_b1_eyebrow_file(path, &bytes) {
+                    return Err(CoreError::new(
+                        "asset_hash_mismatch",
+                        format!("Eyebrow asset {path} differs from the shipped file"),
+                    ));
+                }
+                total += bytes.len();
+            }
         }
     }
     Ok(())
@@ -357,6 +373,20 @@ fn cli_contract(document: &SceneDocument) -> Result<serde_json::Value, CoreError
         .filter(|set| set.supports_iris_srgb(&document.profile.backend))
         .map(|set| set.asset_id())
         .collect();
+    let eyebrow_sets: Vec<_> = compatible_sets
+        .iter()
+        .filter(|set| set.supports_eyebrows(&document.profile.backend))
+        .map(|set| set.asset_id())
+        .collect();
+    let eyebrow_contract = serde_json::json!({
+        "compatible_asset_set_ids": eyebrow_sets,
+        "asset": "eyebrow001",
+        "format": "object_with_required_integer_percentages",
+        "shape": {"range":[0,100], "zero":"original_fitted_shape", "hundred":"straight_shape"},
+        "tone": {"range":[0,100], "zero":"original_texture", "hundred":"cool_gray"},
+        "example": {"shape":100, "tone":100},
+        "omitted": "no_eyebrows"
+    });
     let compatible_sets = compatible_sets
         .iter()
         .map(|set| {
@@ -461,8 +491,9 @@ fn cli_contract(document: &SceneDocument) -> Result<serde_json::Value, CoreError
                 "format": "three_srgb_bytes_in_red_green_blue_order",
                 "omitted": "original_brown"
             },
+            "eyebrows": eyebrow_contract,
             "roles": ["skin", "eyes", "hair"],
-            "selection": "independent_booleans_at_least_one_true_otherwise_use_none",
+            "selection": if eyebrow_sets.is_empty() {"independent_booleans_at_least_one_true_otherwise_use_none"} else {"at_least_one_true_role_or_eyebrows_otherwise_use_none"},
             "asset_validation": "validate_with_asset_root_authenticates_all_selected_set_appearance_files",
             "apply_save": "metadata_only_no_renderer_readiness_claim"
         },

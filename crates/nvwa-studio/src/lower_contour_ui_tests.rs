@@ -171,3 +171,35 @@ fn iris_srgb_survives_skin_and_hairstyle_edits_and_resets_when_eyes_are_disabled
         assert_eq!(appearance.iris_srgb(), iris, "{label}");
     }
 }
+
+#[test]
+fn eyebrows_survive_other_flags_and_clear_on_incompatible_hairstyle() {
+    use nvwa_core::CharacterAppearance;
+    let mut work: SceneDocument = serde_json::from_str(include_str!(
+        "../../../examples/b1-character-lower-contour.nvwa.json"
+    ))
+    .unwrap();
+    let brows = Some(nvwa_core::B1Eyebrows {
+        shape: 71,
+        tone: 42,
+    });
+    let CharacterAppearance::B1Cc0 { eyebrows, .. } = &mut work.character.appearance else {
+        panic!("expected V4 appearance");
+    };
+    *eyebrows = brows;
+    let size = egui::vec2(1280.0, 720.0);
+    let mut app = StudioHarness::new(size);
+    app.editor.replace(work).unwrap();
+    for (label, expected) in [("皮肤 / Skin", brows), ("short01", None), ("short04", None)] {
+        click_visible_appearance_control(&mut app, size, label);
+        assert_eq!(
+            app.editor
+                .document()
+                .unwrap()
+                .character
+                .appearance
+                .eyebrows(),
+            expected
+        );
+    }
+}

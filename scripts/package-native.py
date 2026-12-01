@@ -40,6 +40,10 @@ for name in ['SOURCE.json', 'manifest.json']:
     shutil.copy2(appearance_source / name, appearance_notices / name)
 for name in ['licenses', 'provenance']:
     shutil.copytree(appearance_source / name, appearance_notices / name, dirs_exist_ok=True)
+eyebrow_source = root / 'assets/appearances/eyebrow001'
+eyebrow_notices = appearance_notices / 'eyebrow001'
+shutil.copytree(eyebrow_source / 'licenses', eyebrow_notices / 'licenses', dirs_exist_ok=True)
+shutil.copy2(eyebrow_source / 'SOURCE.json', eyebrow_notices / 'SOURCE.json')
 v2_appearance = root / 'assets/appearances/mpfb-b1-cc0-v2'
 v2_notices = appearance_notices / 'v2'
 v2_notices.mkdir(parents=True, exist_ok=True)

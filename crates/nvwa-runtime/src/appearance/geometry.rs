@@ -1,5 +1,6 @@
 //! Pinned MHCLO/OBJ fitting and full final-positive skinning. Source units are metres.
 //! Preserve signed helper coefficients, every source vertex/UV corner, and all positive bones.
+use super::Role;
 use bevy::math::{DMat4, DVec3};
 use nvwa_core::appearance_sha256;
 use serde_json::Value;
@@ -30,12 +31,11 @@ pub(super) struct Obj {
     pub(super) indices: Vec<u32>,
 }
 pub(super) struct Prepared {
-    pub(super) name: &'static str,
+    pub(super) role: Role,
     pub(super) mapping: Mapping,
     pub(super) obj: Obj,
     pub(super) png: &'static [u8],
     pub(super) size: u32,
-    pub(super) hair: bool,
 }
 fn finite(v: &[f64]) -> Result<(), String> {
     if v.iter().all(|x| x.is_finite()) {
@@ -222,10 +222,14 @@ fn obj(text: &str, count: usize) -> Result<Obj, String> {
 fn authenticated(set: nvwa_core::B1AppearanceSet, path: &str, bytes: &[u8]) -> Result<(), String> {
     super::assets::authenticate_file(set, path, bytes)
 }
-pub(super) fn prepare(set: nvwa_core::B1AppearanceSet) -> Result<Vec<Prepared>, String> {
+pub(super) fn prepare(
+    set: nvwa_core::B1AppearanceSet,
+    eyes: bool,
+    hair: bool,
+) -> Result<Vec<Prepared>, String> {
     let mut out = vec![];
     macro_rules! asset {
-        ($name:literal,$stem:literal,$texture:literal,$count:literal,$size:literal,$hair:literal) => {{
+        ($role:expr,$stem:literal,$texture:literal,$count:literal,$size:literal) => {{
             let map = super::assets::payload(set, concat!($stem, ".mhclo"))?;
             let geometry = super::assets::payload(set, concat!($stem, ".obj"))?;
             let png = super::assets::payload(set, $texture)?;
@@ -233,7 +237,7 @@ pub(super) fn prepare(set: nvwa_core::B1AppearanceSet) -> Result<Vec<Prepared>, 
             authenticated(set, concat!($stem, ".obj"), geometry)?;
             authenticated(set, $texture, png)?;
             out.push(Prepared {
-                name: $name,
+                role: $role,
                 mapping: mapping(std::str::from_utf8(map).map_err(|e| e.to_string())?, $count)?,
                 obj: obj(
                     std::str::from_utf8(geometry).map_err(|e| e.to_string())?,
@@ -241,42 +245,52 @@ pub(super) fn prepare(set: nvwa_core::B1AppearanceSet) -> Result<Vec<Prepared>, 
                 )?,
                 png,
                 size: $size,
-                hair: $hair,
             });
         }};
     }
-    asset!(
-        "eyes",
-        "eyes/low-poly/low-poly",
-        "eyes/materials/brown_eye.png",
-        96,
-        1024,
-        false
-    );
-    match set {
-        nvwa_core::B1AppearanceSet::V1
-        | nvwa_core::B1AppearanceSet::V2
-        | nvwa_core::B1AppearanceSet::V3
-        | nvwa_core::B1AppearanceSet::V4 => asset!(
-            "hair",
-            "hair/short04/short04",
-            "hair/short04/short04_diffuse.png",
-            865,
-            2048,
-            true
-        ),
-        nvwa_core::B1AppearanceSet::V2Short01
-        | nvwa_core::B1AppearanceSet::V3Short01
-        | nvwa_core::B1AppearanceSet::V4Short01 => asset!(
-            "hair",
-            "hair/short01/short01",
-            "hair/short01/short01_diffuse.png",
-            2984,
-            2048,
-            true
-        ),
+    if eyes {
+        asset!(
+            Role::Eyes,
+            "eyes/low-poly/low-poly",
+            "eyes/materials/brown_eye.png",
+            96,
+            1024
+        );
+    }
+    if hair {
+        match set {
+            nvwa_core::B1AppearanceSet::V1
+            | nvwa_core::B1AppearanceSet::V2
+            | nvwa_core::B1AppearanceSet::V3
+            | nvwa_core::B1AppearanceSet::V4 => asset!(
+                Role::Hair,
+                "hair/short04/short04",
+                "hair/short04/short04_diffuse.png",
+                865,
+                2048
+            ),
+            nvwa_core::B1AppearanceSet::V2Short01
+            | nvwa_core::B1AppearanceSet::V3Short01
+            | nvwa_core::B1AppearanceSet::V4Short01 => asset!(
+                Role::Hair,
+                "hair/short01/short01",
+                "hair/short01/short01_diffuse.png",
+                2984,
+                2048
+            ),
+        }
     }
     Ok(out)
+}
+pub(super) fn prepare_eyebrows() -> Result<Prepared, String> {
+    let (map, geometry, png) = super::eyebrows::files()?;
+    Ok(Prepared {
+        role: Role::Eyebrows,
+        mapping: mapping(map, 124)?,
+        obj: obj(geometry, 124)?,
+        png,
+        size: 512,
+    })
 }
 pub(super) fn cage(ids: &[u16], rest: &[[f32; 3]]) -> Result<ModelVectors, String> {
     if ids.len() != rest.len() {
@@ -470,7 +484,7 @@ mod tests {
             (nvwa_core::B1AppearanceSet::V2, 865, 991, 1050),
             (nvwa_core::B1AppearanceSet::V2Short01, 2984, 3177, 3678),
         ] {
-            let p = prepare(set).unwrap();
+            let p = prepare(set, true, true).unwrap();
             assert_eq!(p[0].obj.count, 96);
             assert_eq!(p[1].obj.count, sources);
             assert_eq!(p[1].obj.pairs.len(), corners);

@@ -1,0 +1,350 @@
+{
+  "after": {
+    "assets/appearances/eyebrow001/SOURCE.json": {
+      "bytes": 849,
+      "sha256": "bbaf1ea83a75117c3d3500880f3070e9807f0b3ceb18e724aeb495c66ab04ba1"
+    },
+    "assets/appearances/eyebrow001/eyebrow001.mhclo": {
+      "bytes": 9141,
+      "sha256": "54c8892c2ba577f4152d779ce1f20f7cd323beb8cbd9cb701796165c221b4f5b"
+    },
+    "assets/appearances/eyebrow001/eyebrow001.mhmat": {
+      "bytes": 1098,
+      "sha256": "976e5f4f1d3922d7a11c6e2db233f8b4584b068d00619d5749687e81c92d61fc"
+    },
+    "assets/appearances/eyebrow001/eyebrow001.obj": {
+      "bytes": 8227,
+      "sha256": "88b13146395133f3901715e11706cdfd293e5d6087ad7c5e01efe1485a26b513"
+    },
+    "assets/appearances/eyebrow001/eyebrow001.png": {
+      "bytes": 89619,
+      "sha256": "9940f7d0b1b223709a19b05156ba6f6e9e4dbdbced02d7574f4d51d72c58967b"
+    },
+    "assets/appearances/eyebrow001/licenses/CC0-1.0.txt": {
+      "bytes": 6962,
+      "sha256": "f6089cba01cb570a24712b41ab8a586ccd3cc5ef53dc266ca50b95c288956d2c"
+    },
+    "crates/nvwa-cli/src/main.rs": {
+      "bytes": 62092,
+      "sha256": "165bb09aff4022f700134747496b0bd1080f48a3d0ba6fa2a9e42f2c185ec8fa"
+    },
+    "crates/nvwa-cli/tests/appearance.rs": {
+      "bytes": 26646,
+      "sha256": "f554cd4821e126109e8fda4ddc5b7273694897008ca9af8c47b787e6cc3e8566"
+    },
+    "crates/nvwa-core/src/appearance.rs": {
+      "bytes": 26142,
+      "sha256": "8e5fb35ad6cf5599393d93e65261cb1a8918e7035c91ea70ea61092b1249e240"
+    },
+    "crates/nvwa-core/src/eyebrow_assets.rs": {
+      "bytes": 989,
+      "sha256": "4b811fbd6284138d4578adebf7fd7ca2e5b9a4ce4d791f263218d7af664322e5"
+    },
+    "crates/nvwa-core/src/lib.rs": {
+      "bytes": 49040,
+      "sha256": "30ac168f26403538915b0d30c943192591639d7df54f4e27459a2fce32416e67"
+    },
+    "crates/nvwa-core/tests/eyebrows.rs": {
+      "bytes": 4292,
+      "sha256": "57ad516e8c37c1db7b0d86badd1909fedcf01612863987c4bea9b7ceb4cc0317"
+    },
+    "crates/nvwa-runtime/src/appearance/eyebrows.rs": {
+      "bytes": 6052,
+      "sha256": "eb121bca8890a099506fb6a2ec75112689ac9c5dc3621590c9a123d0bd6813ea"
+    },
+    "crates/nvwa-runtime/src/appearance/geometry.rs": {
+      "bytes": 19063,
+      "sha256": "3db06d6f6cd958a4943236d9c8a4b33bcbfe6300fcdbea809e5b0dd6d48c751d"
+    },
+    "crates/nvwa-runtime/src/appearance/mod.rs": {
+      "bytes": 70079,
+      "sha256": "c8181361a8dc82544cbd96e5a4427c543668ed90d5ed1f8d765c52126f9bdbbc"
+    },
+    "crates/nvwa-runtime/src/b1.rs": {
+      "bytes": 273127,
+      "sha256": "f24ecdcaf722ea932dfc1aa48ef866d7728615f1e067721f9fa66bd245d8d180"
+    },
+    "crates/nvwa-runtime/src/b1_lower_contour_tests.rs": {
+      "bytes": 21877,
+      "sha256": "3d103c01cd0cc8a534b61f7eeca3fc63e5a22194ff3d79c0bdaacb123c955011"
+    },
+    "crates/nvwa-studio/src/appearance_ui.rs": {
+      "bytes": 3904,
+      "sha256": "5ee9c24fc15c3338fbf651c1f8c14e143d35ee015cc6c0dbd4fd1c3a419c1c6a"
+    },
+    "crates/nvwa-studio/src/lower_contour_ui_tests.rs": {
+      "bytes": 8171,
+      "sha256": "e3cae5144dfb281583ee5507aa2da2c459077072fdc0e88adf0f97b46565f641"
+    },
+    "docs/agents/cli-authoring.md": {
+      "bytes": 15746,
+      "sha256": "8f9274146fff6222551f7e09e7b8b168931c9fa65017cdc8e64385338b862593"
+    },
+    "experiments/72-b1-admission-controls/eyebrow_source_context.py": {
+      "bytes": 3354,
+      "sha256": "ed922ba5f0b8a4e05b0bdd42cab6ca0722a9f248b068f1580de0854eed27c576"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-cli/src/main.rs": {
+      "bytes": 60479,
+      "sha256": "77b46d845b107c51b50740564937b0746966dbc85ef89bce26f9fd8af95f9b6c"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-cli/tests/appearance.rs": {
+      "bytes": 22143,
+      "sha256": "1cf94c5086bb560e3b03fd9abb977bcae2effefd3cf81e5db3e82b1064064a56"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-core/src/appearance.rs": {
+      "bytes": 22910,
+      "sha256": "e3ffb20bc3bb9bd7aad7e768f2dd75c5528034d2894b8c783f11e2535b84083a"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-core/src/lib.rs": {
+      "bytes": 48993,
+      "sha256": "917c0d53dbd0f9a437d847bea2167218359d158e6f7787b8009470812c244865"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/appearance/geometry.rs": {
+      "bytes": 18682,
+      "sha256": "91263726c0c7ac121bd74eb44e29380712abed5ba2fb6cb3a139021099b13ec6"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/appearance/mod.rs": {
+      "bytes": 68148,
+      "sha256": "3378a18dbce31f1a195861da20d7295720fa26a37e30dc334f9738818862b4eb"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/b1.rs": {
+      "bytes": 273048,
+      "sha256": "faf8e33ed623fc52b116e79c4e13687e199a378c132edc181c4b3ccec3017ecc"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/b1_lower_contour_tests.rs": {
+      "bytes": 18777,
+      "sha256": "f798f5c309cdcd920e4d95a69321a79f1cb74c3092216bb6567269b5c6868bf1"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/appearance_ui.rs": {
+      "bytes": 3580,
+      "sha256": "7e51e5988ea4054240ec2e7da79e0fc7aae2dbd58025da65abcfd69f83d119cb"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/lower_contour_ui_tests.rs": {
+      "bytes": 7133,
+      "sha256": "f1c130772705d4bf16e13182fd4949465812dc1356bfdb7c8fcff1055063aea0"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/docs/agents/cli-authoring.md": {
+      "bytes": 14638,
+      "sha256": "93f7338c7229bb942b5b08e5e0c3e4721fbcd731491b308c64e31ddc9ca12b12"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/run.py": {
+      "bytes": 129354,
+      "sha256": "4845899e9001aeb1772a3516bf555e9e88478d9498e36bf8943975c2b050339d"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_contact_target_context.py": {
+      "bytes": 11201,
+      "sha256": "e224ca4b4f802ff9167364775fdf6813fb21fb03314a8bd1eb0bb5cd8f507547"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_iris_context.py": {
+      "bytes": 3852,
+      "sha256": "28c5faef8690327924a36f8c23a4e529a96c70ccefb6ad93086c7a2f171c6ae9"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_lower_contour_context.py": {
+      "bytes": 6640,
+      "sha256": "31b00d2b0185d638767aafcdd67c04db938ad21d39b69823fe8beac8e243ee8f"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/73-high-poly-eyes/build.py": {
+      "bytes": 5832,
+      "sha256": "9a4b96ec67dc80522a52d6d533c9106d6ebd15f4d398d545be3d11ce354d7baf"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/73-high-poly-eyes/frozen_context.py": {
+      "bytes": 87913,
+      "sha256": "c5a77d56d0af36275ec6b3ba6b181d43d41da3d21f099b44ef05a6ea7fd774e0"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/build-web.sh": {
+      "bytes": 5008,
+      "sha256": "631463530f7bf5b7d40f15480b142bf77a7cf01af5a31f0ccd298994ec76374e"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/check-v15-history.py": {
+      "bytes": 29505,
+      "sha256": "c2c2af93b05ab0e2556ba26b385ca04a83c193eb1fc60e35e12cdfcdf269a331"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/check-v15-live73.py": {
+      "bytes": 777,
+      "sha256": "653bcaf3e8f04d745b7358cb90186c45e058fcab206601298fadf26cc7b9c3fc"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/package-cli.py": {
+      "bytes": 9007,
+      "sha256": "c1dcea16e6ef17ba0459262ebde108fc5bc004e555c3c0756115417b643f7c1a"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/package-native.py": {
+      "bytes": 4677,
+      "sha256": "dc53b2624ee325764bdcfe54372e127b3aa16c84930b03f920b19b6d8a064d8e"
+    },
+    "experiments/72-b1-admission-controls/run.py": {
+      "bytes": 131091,
+      "template_sha256": "4d58fd84521bb0fad558b4c6a4fd3457e90c34e9e30cdae2898b6dab7fde7243"
+    },
+    "experiments/72-b1-admission-controls/test_contact_target_context.py": {
+      "bytes": 11478,
+      "sha256": "c5b978f946a679f438b571971fec1d424bc3c17f58563470596c580744b19a7f"
+    },
+    "experiments/72-b1-admission-controls/test_eyebrow_context.py": {
+      "bytes": 6388,
+      "sha256": "96b3bd309c5f0403e493a89e6c2cefb0298604f2973173f7c3c9399972475dc4"
+    },
+    "experiments/72-b1-admission-controls/test_iris_context.py": {
+      "bytes": 3942,
+      "sha256": "4b75c6df630854c29df3f537d7241a9331e5c2f264b294bcce03aa0989564250"
+    },
+    "experiments/72-b1-admission-controls/test_lower_contour_context.py": {
+      "bytes": 6869,
+      "sha256": "b0fa7996f143f5fb33bdc2ea006fef1889411d56175d2cb8601601e838c9beeb"
+    },
+    "experiments/73-high-poly-eyes/build.py": {
+      "bytes": 5892,
+      "sha256": "f60c09c14daa293b62ba967cf4b0fb27f25fabfac27a94e3a13df8616af2fcaf"
+    },
+    "experiments/73-high-poly-eyes/frozen_context.py": {
+      "bytes": 89896,
+      "template_sha256": "b8b593280e69515a1a2fb5b1a273cc76d5d716ac9da58225890fcfcb8fac4394"
+    },
+    "scripts/build-web.sh": {
+      "bytes": 5147,
+      "sha256": "e31e09a699672f4ebb674d532a2e6a35b63d71ecb6e3c027fdbfa2c6e2152e53"
+    },
+    "scripts/check-v15-history.py": {
+      "bytes": 31549,
+      "template_sha256": "74d40f3655496b7e07c6b3c1ea5315cd7c717fd20d356cd99179b6c72d8fba55"
+    },
+    "scripts/check-v15-live73.py": {
+      "bytes": 777,
+      "sha256": "5ee39ded7e771376d0280d80a37e05fba993cf125cca7882454599f02bc39628"
+    },
+    "scripts/package-cli.py": {
+      "bytes": 9037,
+      "sha256": "b393cc49181dc6f7064009b7a6419a18f0fdbf0c68b8ab7572d5e3e51099a34e"
+    },
+    "scripts/package-native.py": {
+      "bytes": 4958,
+      "sha256": "0f42533926313f0768ccc0be558f02d369c53ee67acc7ae7e4f0b53d92b948bf"
+    }
+  },
+  "before": {
+    "assets/appearances/eyebrow001/SOURCE.json": null,
+    "assets/appearances/eyebrow001/eyebrow001.mhclo": null,
+    "assets/appearances/eyebrow001/eyebrow001.mhmat": null,
+    "assets/appearances/eyebrow001/eyebrow001.obj": null,
+    "assets/appearances/eyebrow001/eyebrow001.png": null,
+    "assets/appearances/eyebrow001/licenses/CC0-1.0.txt": null,
+    "crates/nvwa-cli/src/main.rs": {
+      "bytes": 60479,
+      "sha256": "77b46d845b107c51b50740564937b0746966dbc85ef89bce26f9fd8af95f9b6c"
+    },
+    "crates/nvwa-cli/tests/appearance.rs": {
+      "bytes": 22143,
+      "sha256": "1cf94c5086bb560e3b03fd9abb977bcae2effefd3cf81e5db3e82b1064064a56"
+    },
+    "crates/nvwa-core/src/appearance.rs": {
+      "bytes": 22910,
+      "sha256": "e3ffb20bc3bb9bd7aad7e768f2dd75c5528034d2894b8c783f11e2535b84083a"
+    },
+    "crates/nvwa-core/src/eyebrow_assets.rs": null,
+    "crates/nvwa-core/src/lib.rs": {
+      "bytes": 48993,
+      "sha256": "917c0d53dbd0f9a437d847bea2167218359d158e6f7787b8009470812c244865"
+    },
+    "crates/nvwa-core/tests/eyebrows.rs": null,
+    "crates/nvwa-runtime/src/appearance/eyebrows.rs": null,
+    "crates/nvwa-runtime/src/appearance/geometry.rs": {
+      "bytes": 18682,
+      "sha256": "91263726c0c7ac121bd74eb44e29380712abed5ba2fb6cb3a139021099b13ec6"
+    },
+    "crates/nvwa-runtime/src/appearance/mod.rs": {
+      "bytes": 68148,
+      "sha256": "3378a18dbce31f1a195861da20d7295720fa26a37e30dc334f9738818862b4eb"
+    },
+    "crates/nvwa-runtime/src/b1.rs": {
+      "bytes": 273048,
+      "sha256": "faf8e33ed623fc52b116e79c4e13687e199a378c132edc181c4b3ccec3017ecc"
+    },
+    "crates/nvwa-runtime/src/b1_lower_contour_tests.rs": {
+      "bytes": 18777,
+      "sha256": "f798f5c309cdcd920e4d95a69321a79f1cb74c3092216bb6567269b5c6868bf1"
+    },
+    "crates/nvwa-studio/src/appearance_ui.rs": {
+      "bytes": 3580,
+      "sha256": "7e51e5988ea4054240ec2e7da79e0fc7aae2dbd58025da65abcfd69f83d119cb"
+    },
+    "crates/nvwa-studio/src/lower_contour_ui_tests.rs": {
+      "bytes": 7133,
+      "sha256": "f1c130772705d4bf16e13182fd4949465812dc1356bfdb7c8fcff1055063aea0"
+    },
+    "docs/agents/cli-authoring.md": {
+      "bytes": 14638,
+      "sha256": "93f7338c7229bb942b5b08e5e0c3e4721fbcd731491b308c64e31ddc9ca12b12"
+    },
+    "experiments/72-b1-admission-controls/eyebrow_source_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-cli/src/main.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-cli/tests/appearance.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-core/src/appearance.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-core/src/lib.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/appearance/geometry.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/appearance/mod.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/b1.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/b1_lower_contour_tests.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/appearance_ui.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/lower_contour_ui_tests.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/docs/agents/cli-authoring.md": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/run.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_contact_target_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_iris_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_lower_contour_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/73-high-poly-eyes/build.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/73-high-poly-eyes/frozen_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/build-web.sh": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/check-v15-history.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/check-v15-live73.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/package-cli.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/package-native.py": null,
+    "experiments/72-b1-admission-controls/run.py": {
+      "bytes": 129354,
+      "sha256": "4845899e9001aeb1772a3516bf555e9e88478d9498e36bf8943975c2b050339d"
+    },
+    "experiments/72-b1-admission-controls/test_contact_target_context.py": {
+      "bytes": 11201,
+      "sha256": "e224ca4b4f802ff9167364775fdf6813fb21fb03314a8bd1eb0bb5cd8f507547"
+    },
+    "experiments/72-b1-admission-controls/test_eyebrow_context.py": null,
+    "experiments/72-b1-admission-controls/test_iris_context.py": {
+      "bytes": 3852,
+      "sha256": "28c5faef8690327924a36f8c23a4e529a96c70ccefb6ad93086c7a2f171c6ae9"
+    },
+    "experiments/72-b1-admission-controls/test_lower_contour_context.py": {
+      "bytes": 6640,
+      "sha256": "31b00d2b0185d638767aafcdd67c04db938ad21d39b69823fe8beac8e243ee8f"
+    },
+    "experiments/73-high-poly-eyes/build.py": {
+      "bytes": 5832,
+      "sha256": "9a4b96ec67dc80522a52d6d533c9106d6ebd15f4d398d545be3d11ce354d7baf"
+    },
+    "experiments/73-high-poly-eyes/frozen_context.py": {
+      "bytes": 87913,
+      "sha256": "c5a77d56d0af36275ec6b3ba6b181d43d41da3d21f099b44ef05a6ea7fd774e0"
+    },
+    "scripts/build-web.sh": {
+      "bytes": 5008,
+      "sha256": "631463530f7bf5b7d40f15480b142bf77a7cf01af5a31f0ccd298994ec76374e"
+    },
+    "scripts/check-v15-history.py": {
+      "bytes": 29505,
+      "sha256": "c2c2af93b05ab0e2556ba26b385ca04a83c193eb1fc60e35e12cdfcdf269a331"
+    },
+    "scripts/check-v15-live73.py": {
+      "bytes": 777,
+      "sha256": "653bcaf3e8f04d745b7358cb90186c45e058fcab206601298fadf26cc7b9c3fc"
+    },
+    "scripts/package-cli.py": {
+      "bytes": 9007,
+      "sha256": "c1dcea16e6ef17ba0459262ebde108fc5bc004e555c3c0756115417b643f7c1a"
+    },
+    "scripts/package-native.py": {
+      "bytes": 4677,
+      "sha256": "dc53b2624ee325764bdcfe54372e127b3aa16c84930b03f920b19b6d8a064d8e"
+    }
+  },
+  "format": "nvwa-v4-eyebrow001-source-context-v1",
+  "predecessor_commit": "ad1dc42a50b8812346376f6cd3b6addb329f27a4",
+  "predecessor_context": "nvwa-v4-iris-color-source-context-v1"
+}
