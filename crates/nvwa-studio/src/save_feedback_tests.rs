@@ -41,12 +41,14 @@ impl Harness {
             })
             .unwrap();
         editor.apply(Command::Undo).unwrap();
+        let mut ui = StudioUi {
+            file_path: directory.join("scene.nvwa.json").display().to_string(),
+            ..default()
+        };
+        ui.first_save.adopt_path(&editor, &ui.file_path);
         let mut app = App::new();
         app.insert_resource(editor)
-            .insert_resource(StudioUi {
-                file_path: directory.join("scene.nvwa.json").display().to_string(),
-                ..default()
-            })
+            .insert_resource(ui)
             .init_resource::<PlatformIo>()
             .init_resource::<Playback>()
             .init_resource::<UiInputGuard>()
@@ -553,6 +555,148 @@ impl Harness {
         .drop_without_applying_deltas();
         assert_eq!(self.ui().file_path, destination);
     }
+
+    fn open_work(&mut self, destination: &str) {
+        self.edit_work_path(destination);
+        let frame = self.frame(vec![]);
+        self.click(&frame, "Open…").drop_without_applying_deltas();
+        frame.drop_without_applying_deltas();
+        assert!(self.app.world().resource::<PlatformIo>().busy());
+    }
+
+    fn save_without_confirmation(&mut self) {
+        let frame = self.frame(vec![]);
+        self.click(&frame, "Save").drop_without_applying_deltas();
+        frame.drop_without_applying_deltas();
+        assert!(!self.ui().first_save.confirmation_open());
+        assert!(self.app.world().resource::<PlatformIo>().busy());
+        let completion = self.frame(vec![]);
+        text(&completion, "已保存 / Saved");
+    }
+}
+
+#[test]
+fn normal_open_keeps_both_originals_during_validation_cancel_and_refusal() {
+    let mut h = Harness::new(egui::vec2(1280.0, 720.0));
+    let active = h.ui().file_path.clone();
+    let original = h.current_json().into_bytes();
+    let other = h.directory.join("candidate.nvwa.json");
+    let candidate = SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character())
+        .unwrap()
+        .to_json()
+        .unwrap()
+        .into_bytes();
+    assert_ne!(original, candidate);
+    std::fs::write(&active, &original).unwrap();
+    std::fs::write(&other, &candidate).unwrap();
+
+    for refused in [false, true] {
+        h.open_work(other.to_str().unwrap());
+        h.frame(vec![]).drop_without_applying_deltas();
+        assert!(
+            h.app
+                .world()
+                .resource::<EditorState>()
+                .pending_open
+                .is_some()
+        );
+        assert_eq!(h.ui().file_path, active);
+        h.save_without_confirmation();
+        assert_eq!(std::fs::read(&active).unwrap(), original);
+        assert_eq!(std::fs::read(&other).unwrap(), candidate);
+
+        {
+            let mut editor = h.app.world_mut().resource_mut::<EditorState>();
+            if refused {
+                // The runtime clears its candidate after an asset refusal.
+                editor.pending_open = None;
+                editor.open_error = Some("candidate asset verification failed".into());
+            } else {
+                let request = editor.file_context_identity().1;
+                editor.cancel_pending_open();
+                assert!(editor.commit_pending_open(request).is_err());
+            }
+        }
+        h.frame(vec![]).drop_without_applying_deltas();
+        assert_eq!(h.ui().file_path, active);
+        assert_eq!(h.current_json().into_bytes(), original);
+        h.save_without_confirmation();
+        assert_eq!(std::fs::read(&active).unwrap(), original);
+        assert_eq!(std::fs::read(&other).unwrap(), candidate);
+
+        h.edit_work_path(other.to_str().unwrap());
+        let frame = h.frame(vec![]);
+        h.click(&frame, "Save").drop_without_applying_deltas();
+        frame.drop_without_applying_deltas();
+        assert!(!h.app.world().resource::<PlatformIo>().busy());
+        let modal = h.frame(vec![]);
+        text(&modal, "替换现有文件 / Replace existing file");
+        h.click(&modal, "取消 / Cancel")
+            .drop_without_applying_deltas();
+        modal.drop_without_applying_deltas();
+        assert_eq!(std::fs::read(&active).unwrap(), original);
+        assert_eq!(std::fs::read(&other).unwrap(), candidate);
+    }
+}
+
+#[test]
+fn normal_open_adopts_only_the_published_path_and_keeps_save_as() {
+    let mut h = Harness::new(egui::vec2(1280.0, 720.0));
+    let active = h.ui().file_path.clone();
+    let original = h.current_json().into_bytes();
+    let other = h.directory.join("candidate.nvwa.json");
+    let candidate = SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character())
+        .unwrap()
+        .to_json()
+        .unwrap()
+        .into_bytes();
+    std::fs::write(&active, &original).unwrap();
+    std::fs::write(&other, &candidate).unwrap();
+
+    h.open_work(other.to_str().unwrap());
+    h.frame(vec![]).drop_without_applying_deltas();
+    let stale_request = h
+        .app
+        .world()
+        .resource::<EditorState>()
+        .file_context_identity()
+        .1;
+    h.open_work(other.to_str().unwrap());
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, active);
+    {
+        let mut editor = h.app.world_mut().resource_mut::<EditorState>();
+        let request = editor.file_context_identity().1;
+        assert_ne!(request, stale_request);
+        assert!(editor.commit_pending_open(stale_request).is_err());
+        editor.commit_pending_open(request).unwrap();
+    }
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, other.to_str().unwrap());
+    assert_eq!(h.current_json().into_bytes(), candidate);
+    h.save_without_confirmation();
+    assert_eq!(std::fs::read(&active).unwrap(), original);
+    assert_eq!(std::fs::read(&other).unwrap(), candidate);
+
+    let new_path = h.directory.join("copy.nvwa.json");
+    h.edit_work_path(new_path.to_str().unwrap());
+    h.save_without_confirmation();
+    h.save_without_confirmation();
+    assert_eq!(std::fs::read(&new_path).unwrap(), candidate);
+
+    h.edit_work_path(&active);
+    let frame = h.frame(vec![]);
+    h.click(&frame, "Save").drop_without_applying_deltas();
+    frame.drop_without_applying_deltas();
+    let modal = h.frame(vec![]);
+    text(&modal, "替换现有文件 / Replace existing file");
+    assert_eq!(std::fs::read(&active).unwrap(), original);
+    h.click(&modal, CONFIRM_FIRST_SAVE)
+        .drop_without_applying_deltas();
+    modal.drop_without_applying_deltas();
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(std::fs::read(&active).unwrap(), candidate);
+    assert_eq!(std::fs::read(&other).unwrap(), candidate);
 }
 
 #[test]

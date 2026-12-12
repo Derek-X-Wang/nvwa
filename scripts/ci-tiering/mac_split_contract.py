@@ -215,6 +215,16 @@ V7_REPLACEMENTS = {
 }
 
 def project_input(name, checks, data):
+    if name == "scripts/ci-tiering/linux-shared.sh":
+        real_export = b"    cargo test -p nvwa-cli --features cpu-render,motion-query --test cpu_render --locked --offline -- --test-threads=1\n"
+        export_tests = (
+            b"    cargo test -p nvwa-runtime --locked --offline --features cpu-render --lib b1::cpu_render::tests::\n"
+            b"    cargo test -p nvwa-cli --locked --offline --features cpu-render,motion-query --bin nvwa-cli cpu_render::tests::\n"
+            b"    cargo test -p nvwa-cli --locked --offline --features cpu-render,motion-query --test belly_shape --test upper_arm_muscle\n"
+        )
+        checks.assertEqual(data.count(export_tests), 1, name)
+        checks.assertEqual(data.count(export_tests + real_export), 1, name)
+        data = data.replace(export_tests, b"", 1)
     for current, previous in V9_REPLACEMENTS.get(name, []):
         checks.assertEqual(data.count(current), 1, name)
         data = data.replace(current, previous, 1)
