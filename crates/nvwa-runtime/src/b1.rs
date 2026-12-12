@@ -1140,7 +1140,9 @@ fn publish(world: &mut World) {
                     let mut session = c.session.take().unwrap();
                     if c.is_open {
                         // The committed editor and its history change only after both uploads.
-                        let result = world.resource_mut::<EditorState>().replace(c.document);
+                        let result = world
+                            .resource_mut::<EditorState>()
+                            .commit_pending_open(c.request);
                         if let Err(error) = result {
                             cleanup(world, session);
                             world.resource_mut::<EditorState>().open_error = Some(error);

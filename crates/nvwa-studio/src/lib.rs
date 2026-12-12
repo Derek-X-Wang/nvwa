@@ -31,6 +31,10 @@ struct StudioUi {
     error: Option<String>,
     save_notice: Option<SaveNotice>,
     first_save: first_save::FirstSave,
+    #[cfg(not(target_arch = "wasm32"))]
+    reading_open: Option<((u64, u64), String)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    validating_open: Option<(u64, String)>,
     stage: stage_ui::StageUi,
 }
 impl Default for StudioUi {
@@ -42,8 +46,50 @@ impl Default for StudioUi {
             error: None,
             save_notice: None,
             first_save: default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            reading_open: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            validating_open: None,
             stage: default(),
         }
+    }
+}
+
+impl StudioUi {
+    fn sync_file_context(&mut self, editor: &EditorState) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((request, path)) = self.validating_open.take() {
+            if editor.committed_open_request() == Some(request) {
+                self.first_save.adopt_path(editor, &path);
+                self.file_path = path;
+                self.save_notice = None;
+            } else if editor.pending_open.is_some() && editor.file_context_identity().1 == request {
+                self.validating_open = Some((request, path));
+            }
+        }
+        self.first_save.sync(editor, &self.file_path);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn request_native_open(
+        &mut self,
+        editor: &mut EditorState,
+        io: &mut PlatformIo,
+        path: String,
+    ) -> std::result::Result<(), String> {
+        if io.busy() {
+            return Err("A file operation is already pending".into());
+        }
+        editor.cancel_pending_open();
+        self.sync_file_context(editor);
+        self.first_save.dismiss();
+        self.save_notice = None;
+        if let Some(active) = self.first_save.active_path(editor) {
+            self.file_path = active.into();
+        }
+        io.request_open(&path)?;
+        self.reading_open = Some((editor.file_context_identity(), path));
+        Ok(())
     }
 }
 
@@ -538,12 +584,13 @@ fn request_initial_work(
     config: Res<LaunchConfig>,
     mut io: ResMut<PlatformIo>,
     mut ui: ResMut<StudioUi>,
+    #[cfg(not(target_arch = "wasm32"))] mut editor: ResMut<EditorState>,
 ) {
     let Some(path) = config.work.as_deref() else {
         return;
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let result = io.request_open(path);
+    let result = ui.request_native_open(&mut editor, &mut io, path.into());
     #[cfg(target_arch = "wasm32")]
     let result = io.request_open_static(path);
     if let Err(error) = result {
@@ -562,6 +609,7 @@ fn poll_files(
     mut editor: ResMut<EditorState>,
     mut ui: ResMut<StudioUi>,
 ) {
+    ui.sync_file_context(&editor);
     let Some(result) = io.poll() else { return };
     accept_file_completion(result, &mut editor, &mut ui);
 }
@@ -571,7 +619,7 @@ fn accept_file_completion(
     editor: &mut EditorState,
     ui: &mut StudioUi,
 ) {
-    ui.first_save.sync(editor, &ui.file_path);
+    ui.sync_file_context(editor);
     match result {
         Ok(FileCompletion::Saved(destination)) => {
             if !ui.first_save.saved(editor, &ui.file_path, &destination) {
@@ -596,6 +644,12 @@ fn accept_file_completion(
             ));
         }
         Ok(FileCompletion::Opened(json)) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            let destination = match ui.reading_open.take() {
+                Some((context, path)) if context == editor.file_context_identity() => Some(path),
+                Some(_) => return,
+                None => None,
+            };
             ui.first_save.finish_other_io();
             ui.first_save.dismiss();
             ui.save_notice = None;
@@ -603,11 +657,30 @@ fn accept_file_completion(
                 .map_err(|e| e.to_string())
                 .and_then(|d| editor.request_open(d))
             {
-                Ok(()) => ui.error = None,
+                Ok(()) => {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(path) = destination {
+                        let request = editor
+                            .committed_open_request()
+                            .filter(|_| editor.pending_open.is_none())
+                            .unwrap_or_else(|| editor.file_context_identity().1);
+                        ui.validating_open = Some((request, path));
+                    }
+                    ui.error = None;
+                    ui.sync_file_context(editor);
+                }
                 Err(error) => ui.error = Some(error),
             }
         }
         Err(error) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if ui
+                .reading_open
+                .take()
+                .is_some_and(|(context, _)| context != editor.file_context_identity())
+            {
+                return;
+            }
             ui.first_save.finish_other_io();
             ui.first_save.dismiss();
             ui.save_notice = None;
@@ -694,7 +767,7 @@ fn draw_editor_ui(
         io,
         guard,
     } = session;
-    state.first_save.sync(editor, &state.file_path);
+    state.sync_file_context(editor);
     let mut viewport_ui = egui::Ui::new(
         ctx.clone(),
         "nvwa_viewport".into(),
@@ -1445,8 +1518,15 @@ fn draw_editor_ui(
         let result = if save {
             state.first_save.request_save(editor, &state.file_path, io)
         } else {
-            state.first_save.dismiss();
-            io.request_open(&state.file_path)
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                state.request_native_open(editor, io, state.file_path.clone())
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                state.first_save.dismiss();
+                io.request_open(&state.file_path)
+            }
         };
         if let Err(error) = result {
             state.error = Some(error);
@@ -1461,7 +1541,7 @@ fn draw_editor_ui(
         }
         first_save::ConfirmationIntent::None => {}
     }
-    state.first_save.sync(editor, &state.file_path);
+    state.sync_file_context(editor);
     Ok(())
 }
 

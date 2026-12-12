@@ -29,6 +29,9 @@ case "${1:-}" in
     ;;
   workspace)
     cargo test --workspace --locked --features nvwa-cli/motion-query,bevy/x11
+    cargo test -p nvwa-runtime --locked --offline --features cpu-render --lib b1::cpu_render::tests::
+    cargo test -p nvwa-cli --locked --offline --features cpu-render,motion-query --bin nvwa-cli cpu_render::tests::
+    cargo test -p nvwa-cli --locked --offline --features cpu-render,motion-query --test belly_shape --test upper_arm_muscle
     cargo test -p nvwa-cli --features cpu-render,motion-query --test cpu_render --locked --offline -- --test-threads=1
     # Product packages are formatted in portable. --all here also visits
     # admitted vendor path dependencies whose exact bytes must be retained.

@@ -1,5 +1,4 @@
-//! Session-only protection for the first native Save after accepted creation.
-//! Work bytes and the platform's atomic save contract remain unchanged.
+//! Session-only confirmation for native saves.
 use super::{EditorState, PlatformIo, egui};
 use nvwa_core::SceneDocument;
 
@@ -58,6 +57,8 @@ pub(super) struct FirstSave {
     required_generation: Option<u64>,
     confirmation: Option<SaveBinding>,
     saving: Option<SaveBinding>,
+    #[cfg(not(target_arch = "wasm32"))]
+    active_path: Option<(u64, String)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -69,6 +70,19 @@ pub(super) enum ConfirmationIntent {
 }
 
 impl FirstSave {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn adopt_path(&mut self, editor: &EditorState, path: &str) {
+        self.active_path = Some((editor.file_context_identity().0, native_destination(path)));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn active_path(&self, editor: &EditorState) -> Option<&str> {
+        self.active_path
+            .as_ref()
+            .filter(|(generation, _)| *generation == editor.file_context_identity().0)
+            .map(|(_, path)| path.as_str())
+    }
+
     pub(super) fn sync(&mut self, editor: &EditorState, path: &str) {
         let generation = editor.file_context_identity().0;
         if self
@@ -134,13 +148,24 @@ impl FirstSave {
             return Err("A file operation is already pending".into());
         }
         let binding = SaveBinding::current(editor, path)?;
-        if cfg!(not(target_arch = "wasm32")) && self.required_generation == Some(binding.identity.0)
+        #[cfg(not(target_arch = "wasm32"))]
         {
-            self.confirmation = Some(binding);
-            Ok(())
-        } else {
-            self.save(binding, io)
+            let first_save = self.required_generation == Some(binding.identity.0);
+            let other_existing = if self.active_path(editor) == Some(binding.destination.as_str()) {
+                false
+            } else {
+                match std::fs::symlink_metadata(&binding.destination) {
+                    Ok(metadata) => !metadata.is_dir(),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                    Err(error) => return Err(format!("Check save destination: {error}")),
+                }
+            };
+            if first_save || other_existing {
+                self.confirmation = Some(binding);
+                return Ok(());
+            }
         }
+        self.save(binding, io)
     }
 
     pub(super) fn confirm(
@@ -176,6 +201,8 @@ impl FirstSave {
         if self.required_generation == Some(binding.identity.0) {
             self.required_generation = None;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.adopt_path(editor, &binding.path);
         true
     }
 
@@ -194,7 +221,11 @@ impl FirstSave {
                     ctx.request_discard("measure first Save confirmation before input");
                 }
                 ui.set_width(420.0_f32.min((ctx.viewport_rect().width() - 64.0).max(0.0)));
-                ui.heading("新人物首次保存 / First save for new character");
+                if self.required_generation == Some(binding.identity.0) {
+                    ui.heading("新人物首次保存 / First save for new character");
+                } else {
+                    ui.heading("替换现有文件 / Replace existing file");
+                }
                 ui.label("在此保存会替换该路径的现有文件。 / Saving here replaces any existing file:");
                 egui::ScrollArea::vertical()
                     .max_height(120.0)

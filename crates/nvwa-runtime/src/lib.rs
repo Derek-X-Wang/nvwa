@@ -52,6 +52,7 @@ pub struct EditorState {
     pub pending_open: Option<SceneDocument>,
     pub open_error: Option<String>,
     open_request_sequence: u64,
+    committed_open_request: Option<u64>,
     command_sequence: u64,
     document_generation: u64,
 }
@@ -60,6 +61,10 @@ impl EditorState {
     /// An identical-content replacement or request must invalidate stale consent.
     pub fn file_context_identity(&self) -> (u64, u64) {
         (self.document_generation, self.open_request_sequence)
+    }
+    /// Open request that published the current document, if any.
+    pub fn committed_open_request(&self) -> Option<u64> {
+        self.committed_open_request
     }
     pub fn document(&self) -> Option<&SceneDocument> {
         self.editor.as_ref().map(Editor::document)
@@ -76,8 +81,21 @@ impl EditorState {
             self.message = "Verifying B1 candidate · current Work remains active".into();
             Ok(())
         } else {
-            self.replace(document)
+            let request = self.open_request_sequence;
+            self.replace(document)?;
+            self.committed_open_request = Some(request);
+            Ok(())
         }
+    }
+    /// Publish the pending Work after the runtime has accepted its uploaded frame.
+    pub fn commit_pending_open(&mut self, request: u64) -> Result<(), String> {
+        let document = self
+            .pending_open
+            .take_if(|_| self.open_request_sequence == request)
+            .ok_or("Open request is no longer pending")?;
+        self.replace(document)?;
+        self.committed_open_request = Some(request);
+        Ok(())
     }
     pub fn cancel_pending_open(&mut self) {
         self.pending_open = None;
@@ -89,6 +107,7 @@ impl EditorState {
         self.open_error = None;
         self.preview = None;
         self.document_generation = self.document_generation.saturating_add(1);
+        self.committed_open_request = None;
         self.message = "Document opened".into();
         Ok(())
     }
