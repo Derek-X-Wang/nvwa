@@ -133,6 +133,34 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
         .and_then(|()| file.sync_all())
         .map_err(|e| error("file_write", e))
 }
+/// The receipt marks a completed export, so its final name only ever holds all
+/// of `bytes`: they are written and synced under a temporary name first.
+fn write_receipt(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+    let temp = path.with_file_name(format!(".receipt-{}.tmp", std::process::id()));
+    let result = write_new(&temp, bytes).and_then(|()| publish_new(&temp, path));
+    // A published receipt is complete even if this removal fails.
+    let _ = std::fs::remove_file(&temp);
+    result
+}
+/// Give the complete `temp` file the name `path` without replacing anything.
+fn publish_new(temp: &Path, path: &Path) -> Result<(), CoreError> {
+    match std::fs::hard_link(temp, path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(error("file_create", e)),
+        // Some filesystems, such as exFAT, have no hard links. A rename also
+        // publishes the whole file; check first, since it would replace one.
+        Err(_) => rename_new(temp, path),
+    }
+}
+fn rename_new(temp: &Path, path: &Path) -> Result<(), CoreError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Err(error("file_create", "Receipt already exists")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::rename(temp, path).map_err(|e| error("file_write", e))
+        }
+        Err(e) => Err(error("file_metadata", e)),
+    }
+}
 pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
     let opts = options(args)?;
     match std::fs::symlink_metadata(&opts.output) {
@@ -214,18 +242,48 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
     }
     let receipt_bytes = serde_json::to_vec_pretty(&receipt).map_err(|e| error("serialize", e))?;
     // Everything is prepared before claiming a new directory. A persistence
-    // failure can leave partial files but never a successful receipt; no retry
-    // overwrites an existing directory. The receipt is the completion marker.
+    // failure can leave partial files but never a receipt; no retry overwrites
+    // an existing directory. The receipt is the completion marker.
     std::fs::create_dir(&opts.output).map_err(|e| error("file_create", e))?;
     write_new(&opts.output.join("work.nvwa.json"), raw.as_bytes())?;
     write_new(&opts.output.join("actual.png"), &png)?;
-    write_new(&opts.output.join("receipt.json"), &receipt_bytes)?;
+    write_receipt(&opts.output.join("receipt.json"), &receipt_bytes)?;
     respond(serde_json::json!({"status":"rendered","output":opts.output,"receipt":receipt}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn receipt_publication_is_whole_and_never_replaces_a_file() {
+        let dir = std::env::temp_dir().join(format!("nvwa-receipt-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let receipt = dir.join("receipt.json");
+        let temp = dir.join("complete.tmp");
+        let entries = || std::fs::read_dir(&dir).unwrap().count();
+
+        write_receipt(&receipt, b"first").unwrap();
+        assert_eq!(std::fs::read(&receipt).unwrap(), b"first");
+        assert_eq!(entries(), 1);
+        for _ in 0..2 {
+            assert_eq!(
+                write_receipt(&receipt, b"second").unwrap_err().code,
+                "file_create"
+            );
+            assert_eq!(std::fs::read(&receipt).unwrap(), b"first");
+            assert_eq!(entries(), 1);
+        }
+
+        // The path for filesystems without hard links keeps the same rules.
+        write_new(&temp, b"second").unwrap();
+        assert_eq!(rename_new(&temp, &receipt).unwrap_err().code, "file_create");
+        assert_eq!(std::fs::read(&receipt).unwrap(), b"first");
+        let renamed = dir.join("renamed.json");
+        rename_new(&temp, &renamed).unwrap();
+        assert_eq!(std::fs::read(&renamed).unwrap(), b"second");
+        assert!(!temp.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn bounded_options_reject_duplicates_unknown_modes_and_bad_dimensions() {
         fn args(s: &str) -> Vec<String> {

@@ -984,3 +984,89 @@ fn chest_placement_export_is_discoverable_as_supported() {
             .contains("chest-placement")
     );
 }
+
+/// Runs the real CLI with a file-size ceiling, so writing the receipt stops
+/// partway while the smaller Work and PNG still fit.
+#[cfg(unix)]
+fn render_with_file_limit(work: &Path, out: &Path, blocks: u64, on_limit: &str) -> Output {
+    let _slot = render_slot();
+    Command::new("/bin/bash")
+        .arg("-c")
+        .arg(format!(
+            r#"{on_limit}ulimit -c 0; ulimit -f {blocks}; exec "$0" "$@""#
+        ))
+        .arg(env!("CARGO_BIN_EXE_nvwa-cli"))
+        .args([
+            "render".as_ref(),
+            work,
+            "--assets".as_ref(),
+            assets().as_path(),
+            "--output".as_ref(),
+            out,
+            "--width".as_ref(),
+            "64".as_ref(),
+            "--height".as_ref(),
+            "64".as_ref(),
+        ])
+        .output()
+        .unwrap()
+}
+#[cfg(unix)]
+#[test]
+fn failed_or_interrupted_receipt_write_never_leaves_a_receipt() {
+    let t = Trial::new();
+    let work = t.work("limited", &neutral());
+    // Bash counts `ulimit -f` in 1024-byte blocks. An unrestricted run sizes it.
+    let full = t.0.join("full");
+    success(render_with_file_limit(&work, &full, 2048, ""));
+    let size = |name| std::fs::metadata(full.join(name)).unwrap().len();
+    let blocks = size("work.nvwa.json")
+        .max(size("actual.png"))
+        .div_ceil(1024);
+    let sizes = (
+        size("work.nvwa.json"),
+        size("actual.png"),
+        size("receipt.json"),
+    );
+    eprintln!("sizes work/png/receipt: {sizes:?}, blocks: {blocks}");
+    assert!(blocks * 1024 < sizes.2, "{sizes:?}");
+    let names = |dir: &Path| {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        names(&full),
+        ["actual.png", "receipt.json", "work.nvwa.json"]
+    );
+
+    // Ignoring SIGXFSZ turns the ceiling into an ordinary write error.
+    let failed = t.0.join("failed");
+    reject(
+        render_with_file_limit(&work, &failed, blocks, "trap '' XFSZ; "),
+        "file_write",
+    );
+    assert_eq!(names(&failed), ["actual.png", "work.nvwa.json"]);
+    reject(
+        render_with_file_limit(&work, &failed, 2048, ""),
+        "output_exists",
+    );
+    assert_eq!(names(&failed), ["actual.png", "work.nvwa.json"]);
+
+    // With the default action the process dies in the middle of the write.
+    let killed = t.0.join("killed");
+    let output = render_with_file_limit(&work, &killed, blocks, "");
+    assert!(!output.status.success() && output.stdout.is_empty());
+    assert!(!killed.join("receipt.json").exists());
+
+    let retry = t.0.join("retry");
+    success(render_with_file_limit(&work, &retry, 2048, ""));
+    assert_eq!(
+        names(&retry),
+        ["actual.png", "receipt.json", "work.nvwa.json"]
+    );
+    serde_json::from_slice::<Value>(&std::fs::read(retry.join("receipt.json")).unwrap()).unwrap();
+}

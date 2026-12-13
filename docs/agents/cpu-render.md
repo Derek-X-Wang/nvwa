@@ -115,7 +115,10 @@ success. Clipped framing is otherwise preserved and requires visual inspection.
 
 A successful response has `status: rendered` and exit 0. Validation, unsupported
 input and rendering failures happen before creating output. Filesystem failures
-may retain a partial directory; only a complete receipt denotes success. Existing
+may retain a partial directory; only a complete receipt denotes success.
+`receipt.json` appears only after all of it is written, so a failed or
+interrupted export does not leave a truncated one. An interrupted export may
+leave a hidden `.receipt-*.tmp` file, which is not a receipt. Existing
 directories are never overwritten. As with other CLI mutations, stdout delivery
 can fail after the output was saved: inspect the receipt before retrying.
 
