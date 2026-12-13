@@ -536,6 +536,17 @@ fn drive(world: &mut World) {
         return;
     };
     let selected = Selection::from_doc(&doc);
+    // Returning to the published shape (cancel, undo) settles a failed preview, so
+    // requesting that value again is a fresh retry. While the failed value stays
+    // requested, the record still keeps it from being rebuilt every frame.
+    if !is_open
+        && runtime
+            .active
+            .as_ref()
+            .is_some_and(|s| s.selection == selected && s.generation == request)
+    {
+        runtime.last_failed = None;
+    }
     if runtime.candidate.is_none()
         && (is_open
             || runtime
@@ -5077,6 +5088,82 @@ mod tests {
         );
         issue86_assert_roles(&mut app, &before.character.appearance);
         assert!(app.world().resource::<RuntimeStatus>().error.is_none());
+    }
+    #[test]
+    fn issue86_timed_out_preview_retries_same_value_once_after_cancel_recovery() {
+        let (mut app, _, _) = motion_app();
+        issue86_full_appearance(&mut app);
+        let before = app
+            .world()
+            .resource::<EditorState>()
+            .document()
+            .unwrap()
+            .clone();
+        let body = appearance_frame(app.world()).unwrap().body;
+        let material = app
+            .world()
+            .get::<MeshMaterial3d<StandardMaterial>>(body)
+            .unwrap()
+            .0
+            .clone();
+        issue86_torso_preview(&mut app, 0.42);
+        motion_tick(&mut app, 31.0);
+        assert!(
+            app.world()
+                .resource::<RuntimeStatus>()
+                .error
+                .as_ref()
+                .unwrap()
+                .contains("exceeded 30 seconds")
+        );
+        // The failed value stays requested: repeated frames must not rebuild it.
+        for _ in 0..5 {
+            motion_tick(&mut app, 0.0);
+            assert!(app.world().resource::<B1Runtime>().candidate.is_none());
+            assert!(app.world().resource::<RuntimeStatus>().error.is_some());
+        }
+        app.world_mut()
+            .resource_mut::<EditorState>()
+            .cancel_preview();
+        motion_tick(&mut app, 0.0);
+        assert!(app.world().resource::<RuntimeStatus>().ready);
+        assert!(app.world().resource::<RuntimeStatus>().error.is_none());
+        // A fresh request for the same value after recovery starts one candidate
+        // (asserted by the helper) while the committed frame stays visible.
+        issue86_torso_preview(&mut app, 0.42);
+        assert_eq!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(body)
+                .unwrap()
+                .0,
+            material
+        );
+        assert_eq!(
+            app.world().resource::<EditorState>().document(),
+            Some(&before),
+            "preview retry cannot mutate Work"
+        );
+        issue86_settle(&mut app);
+        let runtime = app.world().resource::<B1Runtime>();
+        assert!(runtime.candidate.is_none());
+        let active = runtime.active.as_ref().unwrap();
+        let visible = app
+            .world()
+            .resource::<EditorState>()
+            .visible_document()
+            .unwrap();
+        assert!(active.selection == Selection::from_doc(visible));
+        assert_eq!(visible.character.parameters["torso_length"], 0.42);
+        assert!(app.world().resource::<RuntimeStatus>().error.is_none());
+        // Once published, unchanged frames start nothing new.
+        for _ in 0..3 {
+            motion_tick(&mut app, 0.0);
+            assert!(app.world().resource::<B1Runtime>().candidate.is_none());
+        }
+        assert_eq!(
+            app.world().resource::<EditorState>().document(),
+            Some(&before)
+        );
     }
 
     #[test]
