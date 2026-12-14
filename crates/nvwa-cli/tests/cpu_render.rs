@@ -1042,6 +1042,13 @@ fn failed_or_interrupted_receipt_write_never_leaves_a_receipt() {
         names(&full),
         ["actual.png", "receipt.json", "work.nvwa.json"]
     );
+    let staging = |dir: &Path| {
+        names(dir)
+            .into_iter()
+            .filter(|name| name.starts_with(".nvwa-export-"))
+            .collect::<Vec<_>>()
+    };
+    assert!(staging(&t.0).is_empty());
 
     // Ignoring SIGXFSZ turns the ceiling into an ordinary write error.
     let failed = t.0.join("failed");
@@ -1049,18 +1056,25 @@ fn failed_or_interrupted_receipt_write_never_leaves_a_receipt() {
         render_with_file_limit(&work, &failed, blocks, "trap '' XFSZ; "),
         "file_write",
     );
-    assert_eq!(names(&failed), ["actual.png", "work.nvwa.json"]);
+    assert!(names(&failed).is_empty());
+    assert!(staging(&t.0).is_empty());
     reject(
         render_with_file_limit(&work, &failed, 2048, ""),
         "output_exists",
     );
-    assert_eq!(names(&failed), ["actual.png", "work.nvwa.json"]);
+    assert!(names(&failed).is_empty());
 
     // With the default action the process dies in the middle of the write.
     let killed = t.0.join("killed");
     let output = render_with_file_limit(&work, &killed, blocks, "");
     assert!(!output.status.success() && output.stdout.is_empty());
-    assert!(!killed.join("receipt.json").exists());
+    assert!(names(&killed).is_empty());
+    let left = staging(&t.0);
+    assert_eq!(left.len(), 1);
+    assert_eq!(
+        names(&t.0.join(&left[0])),
+        ["actual.png", "receipt.partial", "work.nvwa.json"]
+    );
 
     let retry = t.0.join("retry");
     success(render_with_file_limit(&work, &retry, 2048, ""));
@@ -1069,4 +1083,46 @@ fn failed_or_interrupted_receipt_write_never_leaves_a_receipt() {
         ["actual.png", "receipt.json", "work.nvwa.json"]
     );
     serde_json::from_slice::<Value>(&std::fs::read(retry.join("receipt.json")).unwrap()).unwrap();
+    assert_eq!(staging(&t.0), left);
+}
+#[test]
+fn concurrent_attempts_at_one_output_leave_one_complete_export() {
+    let t = Trial::new();
+    let works = [0.0, 90.0].map(|azimuth| {
+        let mut doc = neutral();
+        doc.stage.camera.azimuth_degrees = azimuth;
+        t.work(&format!("view-{azimuth}"), &doc)
+    });
+    let out = t.0.join("shared");
+    let outputs = std::thread::scope(|scope| {
+        let attempts = works
+            .each_ref()
+            .map(|work| scope.spawn(|| render(work, &assets(), &out)));
+        attempts.map(|attempt| attempt.join().unwrap())
+    });
+    assert_eq!(outputs.iter().filter(|o| o.status.success()).count(), 1);
+    let winner = usize::from(!outputs[0].status.success());
+    let loser = &outputs[1 - winner];
+    assert_eq!(loser.status.code(), Some(1));
+    assert!(loser.stdout.is_empty());
+    let e: Value = serde_json::from_slice(&loser.stderr).unwrap();
+    assert!(
+        e["code"] == "output_exists" || e["code"] == "file_create",
+        "{e}"
+    );
+    let printed: Value = serde_json::from_slice(&outputs[winner].stdout).unwrap();
+    let receipt: Value =
+        serde_json::from_slice(&std::fs::read(out.join("receipt.json")).unwrap()).unwrap();
+    assert_eq!(receipt, printed["receipt"]);
+    assert_eq!(
+        std::fs::read(out.join("work.nvwa.json")).unwrap(),
+        std::fs::read(&works[winner]).unwrap()
+    );
+    assert!(!std::fs::read_dir(&t.0).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".nvwa-export-")
+    }));
 }
