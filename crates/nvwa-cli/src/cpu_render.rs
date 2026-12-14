@@ -123,15 +123,65 @@ fn options(args: &[String]) -> Result<Options, CoreError> {
         level1: opts.get("--subdivision") == Some(&"level1"),
     })
 }
-fn write_new(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| error("file_create", e))?;
-    file.write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|e| error("file_write", e))
+/// A private directory beside the output, holding one attempt's files until
+/// they are complete. Dropping it removes only what this attempt created.
+struct Staging {
+    dir: PathBuf,
+    files: Vec<PathBuf>,
+}
+impl Staging {
+    fn create(dir: PathBuf) -> Result<Self, CoreError> {
+        std::fs::create_dir(&dir).map_err(|e| error("file_create", e))?;
+        Ok(Self {
+            dir,
+            files: Vec::new(),
+        })
+    }
+    fn write(&mut self, name: &str, bytes: &[u8]) -> Result<(), CoreError> {
+        let path = self.dir.join(name);
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|e| error("file_create", e))?;
+        self.files.push(path);
+        file.write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(|e| error("file_write", e))
+    }
+    /// The completion marker takes its name only once all of it is written, so
+    /// an interrupted attempt leaves no partial `receipt.json` anywhere.
+    fn write_receipt(&mut self, bytes: &[u8]) -> Result<(), CoreError> {
+        self.write("receipt.partial", bytes)?;
+        let receipt = self.dir.join("receipt.json");
+        std::fs::rename(self.dir.join("receipt.partial"), &receipt)
+            .map_err(|e| error("file_write", e))?;
+        self.files.pop();
+        self.files.push(receipt);
+        Ok(())
+    }
+    /// Rename the whole directory onto the empty `output` claimed earlier. A
+    /// directory rename replaces neither a file nor a directory with anything
+    /// in it, including on exFAT, which has no hard links or exclusive rename.
+    fn publish(mut self, output: &Path) -> Result<(), CoreError> {
+        // Windows cannot rename onto a directory; this removes only an empty one.
+        #[cfg(windows)]
+        std::fs::remove_dir(output).map_err(|e| error("file_create", e))?;
+        std::fs::rename(&self.dir, output).map_err(|e| error("file_create", e))?;
+        // Nothing is left at the staging path for this attempt to remove.
+        self.files.clear();
+        self.dir = PathBuf::new();
+        Ok(())
+    }
+}
+impl Drop for Staging {
+    fn drop(&mut self) {
+        for file in &self.files {
+            let _ = std::fs::remove_file(file);
+        }
+        // Fails, and so keeps the directory, if anything else is in it.
+        let _ = std::fs::remove_dir(&self.dir);
+    }
 }
 pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
     let opts = options(args)?;
@@ -213,19 +263,112 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
         }
     }
     let receipt_bytes = serde_json::to_vec_pretty(&receipt).map_err(|e| error("serialize", e))?;
-    // Everything is prepared before claiming a new directory. A persistence
-    // failure can leave partial files but never a successful receipt; no retry
-    // overwrites an existing directory. The receipt is the completion marker.
+    // Everything is prepared before claiming a new directory, which no retry
+    // overwrites. The files then appear in it together, with the receipt as the
+    // completion marker.
     std::fs::create_dir(&opts.output).map_err(|e| error("file_create", e))?;
-    write_new(&opts.output.join("work.nvwa.json"), raw.as_bytes())?;
-    write_new(&opts.output.join("actual.png"), &png)?;
-    write_new(&opts.output.join("receipt.json"), &receipt_bytes)?;
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| error("clock", e))?
+        .as_nanos();
+    let mut staging = Staging::create(
+        opts.output
+            .with_file_name(format!(".nvwa-export-{}-{nonce}.tmp", std::process::id())),
+    )?;
+    staging.write("work.nvwa.json", raw.as_bytes())?;
+    staging.write("actual.png", &png)?;
+    staging.write_receipt(&receipt_bytes)?;
+    staging.publish(&opts.output)?;
     respond(serde_json::json!({"status":"rendered","output":opts.output,"receipt":receipt}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("nvwa-{name}-{}", std::process::id()));
+            std::fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            // macOS adds these metadata files on exFAT.
+            .filter(|name| !name.starts_with("._"))
+            .collect();
+        names.sort();
+        names
+    }
+    fn staged(dir: PathBuf) -> Staging {
+        let mut staging = Staging::create(dir).unwrap();
+        staging.write("work.nvwa.json", b"work").unwrap();
+        staging.write_receipt(b"ours").unwrap();
+        staging
+    }
+    #[test]
+    fn publication_never_replaces_what_appears_after_the_claim() {
+        let t = Scratch::new("publish");
+        let output = t.0.join("out");
+        // Another writer fills the claimed directory just before publication.
+        for name in ["receipt.json", "unrelated"] {
+            std::fs::create_dir(&output).unwrap();
+            let staging = staged(t.0.join("staging"));
+            std::fs::write(output.join(name), b"winner").unwrap();
+            assert_eq!(staging.publish(&output).unwrap_err().code, "file_create");
+            assert_eq!(names(&output), [name]);
+            assert_eq!(std::fs::read(output.join(name)).unwrap(), b"winner");
+            assert_eq!(names(&t.0), ["out"]);
+            std::fs::remove_dir_all(&output).unwrap();
+        }
+        // Or puts a file where the claimed directory was.
+        let staging = staged(t.0.join("staging"));
+        std::fs::write(&output, b"winner").unwrap();
+        assert!(staging.publish(&output).is_err());
+        assert_eq!(std::fs::read(&output).unwrap(), b"winner");
+        assert_eq!(names(&t.0), ["out"]);
+        std::fs::remove_file(&output).unwrap();
+
+        std::fs::create_dir(&output).unwrap();
+        staged(t.0.join("staging")).publish(&output).unwrap();
+        assert_eq!(names(&output), ["receipt.json", "work.nvwa.json"]);
+        assert_eq!(std::fs::read(output.join("receipt.json")).unwrap(), b"ours");
+        assert_eq!(names(&t.0), ["out"]);
+    }
+    #[test]
+    fn cleanup_removes_only_what_the_attempt_created() {
+        let t = Scratch::new("cleanup");
+        let dir = t.0.join("staging");
+        // A staging name already in use is not acquired, so it is not touched.
+        std::fs::create_dir(&dir).unwrap();
+        assert!(Staging::create(dir.clone()).is_err());
+        assert!(dir.is_dir());
+        std::fs::remove_dir(&dir).unwrap();
+
+        for name in ["actual.png", "receipt.partial"] {
+            let mut staging = Staging::create(dir.clone()).unwrap();
+            staging.write("work.nvwa.json", b"work").unwrap();
+            std::fs::write(dir.join(name), b"foreign").unwrap();
+            let failed = if name == "actual.png" {
+                staging.write(name, b"ours")
+            } else {
+                staging.write_receipt(b"ours")
+            };
+            assert_eq!(failed.unwrap_err().code, "file_create");
+            drop(staging);
+            assert_eq!(names(&dir), [name]);
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"foreign");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
     #[test]
     fn bounded_options_reject_duplicates_unknown_modes_and_bad_dimensions() {
         fn args(s: &str) -> Vec<String> {

@@ -114,9 +114,13 @@ A camera containing no character pixels fails rather than returning a blank
 success. Clipped framing is otherwise preserved and requires visual inspection.
 
 A successful response has `status: rendered` and exit 0. Validation, unsupported
-input and rendering failures happen before creating output. Filesystem failures
-may retain a partial directory; only a complete receipt denotes success. Existing
-directories are never overwritten. As with other CLI mutations, stdout delivery
+input and rendering failures happen before creating output. The command claims
+the output directory, writes into a hidden `.nvwa-export-*.tmp` directory beside
+it, then renames that onto the claim, so the three files appear together and
+nothing another writer put there is replaced. A filesystem failure leaves the
+claimed directory without a receipt; only a complete receipt denotes success. An
+interrupted export may also leave the hidden directory, which is safe to delete
+and is not a result. Existing directories are never overwritten. As with other CLI mutations, stdout delivery
 can fail after the output was saved: inspect the receipt before retrying.
 
 The receipt's render time includes runtime preparation and rasterization, not
