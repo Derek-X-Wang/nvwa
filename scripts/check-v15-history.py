@@ -258,7 +258,7 @@ def replay_pin(live, name, path, *, predecessor=False):
 
 DOOR_MANIFEST_SHA = '4aa7ec1417890e34cc99df6d13883aea1cd3c9794782a452836dfc722b3db158'
 IRIS_MANIFEST_SHA = '0cf813de4539b7f0249e7723631415e0be1965f9a365b9fc877c11314af64490'
-EYEBROW_MANIFEST_SHA = '08ccbf42c5af6d3209e068d055befef17b5bc94d96caf165bd503f3088b196dd'
+EYEBROW_MANIFEST_SHA = 'ac31dde23e7a22664a539ca966f32d023ef079f063883bf6a7080b067deb1b81'
 DOOR_ENTRY_POINTS = {EXP72 + '/run.py', EXP73 + '/frozen_context.py', 'scripts/check-v15-history.py'}
 
 
