@@ -108,9 +108,21 @@
       "bytes": 15746,
       "sha256": "8f9274146fff6222551f7e09e7b8b168931c9fa65017cdc8e64385338b862593"
     },
+    "experiments/65-b1-appearance-quality/preview/Cargo.lock": {
+      "bytes": 146008,
+      "sha256": "4a6d59356c32962721232f5635c85c57cb8db5c77fb21df08cf9f6ca2a36c0ac"
+    },
+    "experiments/66-b1-appearance-work/Cargo.lock": {
+      "bytes": 145940,
+      "sha256": "1fd38992fa339f2b5eb47a20d95b8cafb707d342c48d58b18ece063d6bf48768"
+    },
     "experiments/68-b1-eye-render-diagnosis/Cargo.lock": {
       "bytes": 145945,
       "sha256": "4644c62e9cfc6144c48d87320be429344743ba1aa02a82d719c16a3d794895c8"
+    },
+    "experiments/68-b1-eye-render-diagnosis/test_prepare.py": {
+      "bytes": 8911,
+      "sha256": "b4e7562b0d1e92f1920f60db26a89cb45c33d3426683295b329691c246b57e75"
     },
     "experiments/72-b1-admission-controls/eyebrow_source_context.py": {
       "bytes": 3354,
@@ -188,9 +200,21 @@
       "bytes": 14638,
       "sha256": "93f7338c7229bb942b5b08e5e0c3e4721fbcd731491b308c64e31ddc9ca12b12"
     },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/65-b1-appearance-quality/preview/Cargo.lock": {
+      "bytes": 145941,
+      "sha256": "0a24bbc728e6ba9033de62fa4c3d1ffed514510a7aed96a1c81b330e7d6d9f1b"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/66-b1-appearance-work/Cargo.lock": {
+      "bytes": 145873,
+      "sha256": "4d8af7303ae1e495c6b2ad7755bdb49041d785bd0b4fc6f20e99b7ce3306a278"
+    },
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/68-b1-eye-render-diagnosis/Cargo.lock": {
       "bytes": 145878,
       "sha256": "a967150d103f23a79379c2766170d111c1a41df361b0c769a10898b563f7c169"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/68-b1-eye-render-diagnosis/test_prepare.py": {
+      "bytes": 5961,
+      "sha256": "768fff3a590191702420ada035883bfc0c693ffee5af778fca1a5cad3ba71d21"
     },
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/run.py": {
       "bytes": 129354,
@@ -375,9 +399,21 @@
       "bytes": 14638,
       "sha256": "93f7338c7229bb942b5b08e5e0c3e4721fbcd731491b308c64e31ddc9ca12b12"
     },
+    "experiments/65-b1-appearance-quality/preview/Cargo.lock": {
+      "bytes": 145941,
+      "sha256": "0a24bbc728e6ba9033de62fa4c3d1ffed514510a7aed96a1c81b330e7d6d9f1b"
+    },
+    "experiments/66-b1-appearance-work/Cargo.lock": {
+      "bytes": 145873,
+      "sha256": "4d8af7303ae1e495c6b2ad7755bdb49041d785bd0b4fc6f20e99b7ce3306a278"
+    },
     "experiments/68-b1-eye-render-diagnosis/Cargo.lock": {
       "bytes": 145878,
       "sha256": "a967150d103f23a79379c2766170d111c1a41df361b0c769a10898b563f7c169"
+    },
+    "experiments/68-b1-eye-render-diagnosis/test_prepare.py": {
+      "bytes": 5961,
+      "sha256": "768fff3a590191702420ada035883bfc0c693ffee5af778fca1a5cad3ba71d21"
     },
     "experiments/72-b1-admission-controls/eyebrow_source_context.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/Cargo.lock": null,
@@ -398,7 +434,10 @@
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/platform.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/save_feedback_tests.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/docs/agents/cli-authoring.md": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/65-b1-appearance-quality/preview/Cargo.lock": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/66-b1-appearance-work/Cargo.lock": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/68-b1-eye-render-diagnosis/Cargo.lock": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/68-b1-eye-render-diagnosis/test_prepare.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/run.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_contact_target_context.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_iris_context.py": null,

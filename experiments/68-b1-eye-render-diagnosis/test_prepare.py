@@ -3,17 +3,70 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import tempfile
 import unittest
 ROOT=Path(__file__).resolve().parents[2]
 EXP=Path(__file__).resolve().parent
+RETAINED = Path('experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001')
+LIVE_LOCKS = (
+    'experiments/65-b1-appearance-quality/preview/Cargo.lock',
+    'experiments/66-b1-appearance-work/Cargo.lock',
+)
 
 def load(name):
     spec=importlib.util.spec_from_file_location(name,EXP/(name+'.py'));module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 
 class Inputs(unittest.TestCase):
+    def _check_frozen_input(self, root, name, item):
+        live = root / name
+        historical = root / RETAINED / name if name in LIVE_LOCKS else live
+        data = historical.read_bytes()
+        self.assertEqual(len(data), item['bytes'], 'frozen input size: ' + name)
+        self.assertEqual(hashlib.sha256(data).hexdigest(), item['sha256'], 'frozen input hash: ' + name)
+        if name in LIVE_LOCKS:
+            # These two live build graphs carry only the already pinned Studio
+            # dependency links. Every other historical byte must still match.
+            studio = [part for part in data.split(b'[[package]]')
+                      if part.startswith(b'\nname = "nvwa-studio"\n')]
+            self.assertEqual(len(studio), 1, name)
+            old = b' "nvwa-runtime",\n "serde_json",\n'
+            new = (b' "nvwa-runtime",\n "objc2 0.6.5",\n "objc2-app-kit 0.3.2",\n'
+                   b' "objc2-foundation 0.3.2",\n "serde_json",\n')
+            self.assertEqual(studio[0].count(old), 1, name)
+            expected = data.replace(studio[0], studio[0].replace(old, new), 1)
+            self.assertEqual(hashlib.sha256(live.read_bytes()).hexdigest(),
+                             hashlib.sha256(expected).hexdigest(), 'live lock links: ' + name)
+
     def test_frozen_experiments_unchanged(self):
         for name,item in json.loads((EXP/'FROZEN-INPUTS.json').read_text()).items():
-            data=(ROOT/name).read_bytes();self.assertEqual(len(data),item['bytes']);self.assertEqual(hashlib.sha256(data).hexdigest(),item['sha256'])
+            self._check_frozen_input(ROOT, name, item)
+
+    def test_frozen_lock_admission_rejects_drift(self):
+        pins = json.loads((EXP/'FROZEN-INPUTS.json').read_text())
+        for name in LIVE_LOCKS:
+            with self.subTest(name=name), tempfile.TemporaryDirectory(prefix='nvwa-frozen-lock-') as directory:
+                root = Path(directory)
+                historical = root / RETAINED / name
+                live = root / name
+                original = (ROOT / RETAINED / name).read_bytes()
+                current = (ROOT / name).read_bytes()
+                historical.parent.mkdir(parents=True)
+                live.parent.mkdir(parents=True)
+                historical.write_bytes(original)
+                live.write_bytes(current)
+                self._check_frozen_input(root, name, pins[name])
+                historical.write_bytes(original.replace(b'#', b'!', 1))
+                with self.assertRaisesRegex(AssertionError, 'frozen input hash'):
+                    self._check_frozen_input(root, name, pins[name])
+                historical.write_bytes(original)
+                live.write_bytes(original)
+                with self.assertRaisesRegex(AssertionError, 'live lock links'):
+                    self._check_frozen_input(root, name, pins[name])
+                live.write_bytes(current + b'\n')
+                with self.assertRaisesRegex(AssertionError, 'live lock links'):
+                    self._check_frozen_input(root, name, pins[name])
+                live.write_bytes(current)
+                self._check_frozen_input(root, name, pins[name])
     def test_fixed_work_changes_only_saved_selection_and_revision(self):
         source=json.loads((ROOT/'experiments/65-b1-appearance-quality/evidence/inputs/short-front.nvwa.json').read_text())
         fixed=json.loads((EXP/'works/short-front.nvwa.json').read_text());appearance=fixed['character'].pop('appearance')
