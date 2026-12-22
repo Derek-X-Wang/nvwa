@@ -87,9 +87,37 @@ impl StudioUi {
         if let Some(active) = self.first_save.active_path(editor) {
             self.file_path = active.into();
         }
+        self.read_native_open(editor, io, path)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn read_native_open(
+        &mut self,
+        editor: &EditorState,
+        io: &mut PlatformIo,
+        path: String,
+    ) -> std::result::Result<(), String> {
         io.request_open(&path)?;
         self.reading_open = Some((editor.file_context_identity(), path));
         Ok(())
+    }
+
+    #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+    fn accept_picker_choice(
+        &mut self,
+        editor: &EditorState,
+        io: &mut PlatformIo,
+        action: platform::PickerAction,
+        choice: Option<String>,
+    ) -> std::result::Result<(), String> {
+        let Some(path) = choice else { return Ok(()) };
+        match action {
+            platform::PickerAction::Open => self.read_native_open(editor, io, path),
+            platform::PickerAction::SaveAs => {
+                self.first_save
+                    .request_save_as(editor, &self.file_path, &path, io)
+            }
+        }
     }
 }
 
@@ -622,7 +650,7 @@ fn accept_file_completion(
     ui.sync_file_context(editor);
     match result {
         Ok(FileCompletion::Saved(destination)) => {
-            if !ui.first_save.saved(editor, &ui.file_path, &destination) {
+            if !ui.first_save.saved(editor, &mut ui.file_path, &destination) {
                 ui.save_notice = None;
                 return;
             }
@@ -660,6 +688,7 @@ fn accept_file_completion(
                 Ok(()) => {
                     #[cfg(not(target_arch = "wasm32"))]
                     if let Some(path) = destination {
+                        ui.first_save.accepted_open();
                         let request = editor
                             .committed_open_request()
                             .filter(|_| editor.pending_open.is_none())
@@ -699,6 +728,7 @@ struct StudioSession<'w> {
 }
 
 fn draw_studio(
+    #[cfg(target_os = "macos")] _main_thread: bevy::ecs::system::NonSendMarker,
     mut contexts: EguiContexts,
     status: Res<RuntimeStatus>,
     interaction: Res<CharacterInteraction>,
@@ -788,6 +818,8 @@ fn draw_editor_ui(
     let document = editor.visible_document().cloned();
     let mut next_playback = playback.clone();
     let mut file_action = None;
+    #[cfg(target_os = "macos")]
+    let mut picker_action = None;
     let mut new_b1 = false;
     let mut new_contour = false;
     let mut new_waist = false;
@@ -943,6 +975,24 @@ fn draw_editor_ui(
                 .clicked()
             {
                 file_action = Some(true);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                if ui
+                    .add_enabled(!io.busy(), egui::Button::new("Open file…"))
+                    .clicked()
+                {
+                    picker_action = Some(platform::PickerAction::Open);
+                }
+                if ui
+                    .add_enabled(
+                        document.is_some() && !io.busy(),
+                        egui::Button::new("Save As…"),
+                    )
+                    .clicked()
+                {
+                    picker_action = Some(platform::PickerAction::SaveAs);
+                }
             }
             if io.busy() {
                 ui.label("File operation pending…");
@@ -1528,6 +1578,14 @@ fn draw_editor_ui(
                 io.request_open(&state.file_path)
             }
         };
+        if let Err(error) = result {
+            state.error = Some(error);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(action) = picker_action {
+        let result = platform::choose_work_path(action, &state.file_path)
+            .and_then(|choice| state.accept_picker_choice(editor, io, action, choice));
         if let Err(error) = result {
             state.error = Some(error);
         }

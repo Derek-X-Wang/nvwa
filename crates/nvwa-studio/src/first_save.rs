@@ -7,11 +7,18 @@ struct SaveBinding {
     identity: (u64, u64),
     work_json: String,
     path: String,
+    target: String,
+    save_as: bool,
     destination: String,
     preview: Option<SceneDocument>,
 }
 impl SaveBinding {
-    fn current(editor: &EditorState, path: &str) -> Result<Self, String> {
+    fn current(
+        editor: &EditorState,
+        path: &str,
+        target: &str,
+        save_as: bool,
+    ) -> Result<Self, String> {
         Ok(Self {
             identity: editor.file_context_identity(),
             work_json: editor
@@ -20,7 +27,9 @@ impl SaveBinding {
                 .to_json()
                 .map_err(|error| error.to_string())?,
             path: path.into(),
-            destination: native_destination(path),
+            target: target.into(),
+            save_as,
+            destination: native_destination(target),
             preview: editor.preview.clone(),
         })
     }
@@ -29,7 +38,7 @@ impl SaveBinding {
         self.preview == editor.preview
             && self.identity == editor.file_context_identity()
             && self.path == path
-            && self.destination == native_destination(path)
+            && self.destination == native_destination(&self.target)
             && editor
                 .document()
                 .and_then(|doc| doc.to_json().ok())
@@ -43,6 +52,23 @@ fn native_destination(path: &str) -> String {
         .unwrap_or_else(|_| path.into())
         .display()
         .to_string()
+}
+
+#[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+fn resolved_destination(path: &str) -> Result<std::path::PathBuf, String> {
+    use std::{fs, io::ErrorKind, path::Path};
+    let path = std::path::absolute(path).map_err(|error| error.to_string())?;
+    match fs::symlink_metadata(&path) {
+        Ok(_) => fs::canonicalize(&path).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let name = path.file_name().ok_or("Save As requires a file name")?;
+            let parent = path.parent().unwrap_or(Path::new("."));
+            Ok(fs::canonicalize(parent)
+                .map_err(|error| error.to_string())?
+                .join(name))
+        }
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 struct PendingNew {
@@ -137,17 +163,46 @@ impl FirstSave {
         self.confirmation = None;
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn accepted_open(&mut self) {
+        self.pending_new = None;
+    }
+
     pub(super) fn request_save(
         &mut self,
         editor: &EditorState,
         path: &str,
         io: &mut PlatformIo,
     ) -> Result<(), String> {
+        self.request_save_to(editor, path, path, false, io)
+    }
+
+    #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+    pub(super) fn request_save_as(
+        &mut self,
+        editor: &EditorState,
+        path: &str,
+        target: &str,
+        io: &mut PlatformIo,
+    ) -> Result<(), String> {
+        self.request_save_to(editor, path, target, true, io)
+    }
+
+    fn request_save_to(
+        &mut self,
+        editor: &EditorState,
+        path: &str,
+        target: &str,
+        save_as: bool,
+        io: &mut PlatformIo,
+    ) -> Result<(), String> {
         self.sync(editor, path);
         if io.busy() {
             return Err("A file operation is already pending".into());
         }
-        let binding = SaveBinding::current(editor, path)?;
+        let binding = SaveBinding::current(editor, path, target, save_as)?;
+        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        self.check_save_as(editor, &binding)?;
         #[cfg(not(target_arch = "wasm32"))]
         {
             let first_save = self.required_generation == Some(binding.identity.0);
@@ -168,6 +223,32 @@ impl FirstSave {
         self.save(binding, io)
     }
 
+    #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+    fn check_save_as(&self, editor: &EditorState, binding: &SaveBinding) -> Result<(), String> {
+        if binding.save_as {
+            let current = self.active_path(editor).unwrap_or(&binding.path);
+            let selected = resolved_destination(&binding.target)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if let (Ok(current), Ok(selected)) =
+                    (std::fs::metadata(current), std::fs::metadata(&selected))
+                    && current.dev() == selected.dev()
+                    && current.ino() == selected.ino()
+                {
+                    return Err("Save As requires a different Work file".into());
+                }
+            }
+            // An unassociated or missing legacy Work path need not exist.
+            if native_destination(current) == binding.destination
+                || resolved_destination(current).is_ok_and(|current| current == selected)
+            {
+                return Err("Save As requires a different Work file".into());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn confirm(
         &mut self,
         editor: &EditorState,
@@ -179,18 +260,25 @@ impl FirstSave {
             .confirmation
             .take()
             .ok_or("Work or destination changed; click Save again")?;
+        #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+        self.check_save_as(editor, &binding)?;
         self.save(binding, io)
     }
 
     fn save(&mut self, binding: SaveBinding, io: &mut PlatformIo) -> Result<(), String> {
-        io.request_save(binding.work_json.clone(), &binding.path)?;
+        io.request_save(binding.work_json.clone(), &binding.target)?;
         self.saving = Some(binding);
         Ok(())
     }
 
     /// Only this exact Work/path's own native completion consumes protection.
     /// A stale completion must not announce success for a different Work.
-    pub(super) fn saved(&mut self, editor: &EditorState, path: &str, destination: &str) -> bool {
+    pub(super) fn saved(
+        &mut self,
+        editor: &EditorState,
+        path: &mut String,
+        destination: &str,
+    ) -> bool {
         self.sync(editor, path);
         let Some(binding) = self.saving.take() else {
             return true; // Existing platform callers can also emit save notices.
@@ -202,7 +290,10 @@ impl FirstSave {
             self.required_generation = None;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        self.adopt_path(editor, &binding.path);
+        self.adopt_path(editor, &binding.target);
+        if binding.save_as {
+            *path = binding.target;
+        }
         true
     }
 
@@ -236,7 +327,11 @@ impl FirstSave {
                                 .wrap(),
                         );
                     });
-                ui.label("保留旧作品：取消并修改顶部 Work 路径。 / To keep the previous Work, cancel and change the Work path above.");
+                if binding.save_as {
+                    ui.label("保留旧作品：取消并选择其他文件。 / To keep the previous Work, cancel and choose a different file.");
+                } else {
+                    ui.label("保留旧作品：取消并修改顶部 Work 路径。 / To keep the previous Work, cancel and change the Work path above.");
+                }
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("取消 / Cancel").clicked() {
                         intent = ConfirmationIntent::Cancel;

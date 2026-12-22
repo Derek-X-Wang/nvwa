@@ -468,6 +468,29 @@ const FIRST_SAVE_TITLE: &str = "新人物首次保存 / First save for new chara
 const CONFIRM_FIRST_SAVE: &str = "确认保存并替换 / Save here and replace";
 
 impl Harness {
+    fn choose(
+        &mut self,
+        action: platform::PickerAction,
+        path: Option<&std::path::Path>,
+    ) -> std::result::Result<(), String> {
+        let world = self.app.world_mut();
+        let mut ui = world.remove_resource::<StudioUi>().unwrap();
+        let mut io = world.remove_resource::<PlatformIo>().unwrap();
+        let result = ui.accept_picker_choice(
+            world.resource::<EditorState>(),
+            &mut io,
+            action,
+            path.map(|path| path.to_str().unwrap().into()),
+        );
+        world.insert_resource(io);
+        world.insert_resource(ui);
+        result
+    }
+
+    fn history(&self) -> String {
+        format!("{:?}", self.app.world().resource::<EditorState>().editor)
+    }
+
     fn current_json(&self) -> String {
         self.app
             .world()
@@ -573,6 +596,174 @@ impl Harness {
         let completion = self.frame(vec![]);
         text(&completion, "已保存 / Saved");
     }
+}
+
+#[test]
+fn picker_open_cancel_failure_stale_and_verified_publication() {
+    use platform::PickerAction::Open;
+    let mut h = Harness::new(egui::vec2(1280.0, 720.0));
+    let active = h.ui().file_path.clone();
+    let original = h.current_json();
+    let history = h.history();
+    std::fs::write(&active, &original).unwrap();
+    let invalid = h.directory.join("invalid.json");
+    std::fs::write(&invalid, "{").unwrap();
+    let missing = h.directory.join("missing.json");
+    h.choose(Open, None).unwrap();
+    assert!(h.choose(Open, Some(&missing)).is_err());
+    h.choose(Open, Some(&invalid)).unwrap();
+    assert!(h.choose(Open, Some(&invalid)).is_err());
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, active);
+    assert_eq!(h.history(), history);
+    assert_eq!(h.current_json(), original);
+
+    let other = h.directory.join("candidate.nvwa.json");
+    let candidate = SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character())
+        .unwrap()
+        .to_json()
+        .unwrap();
+    std::fs::write(&other, &candidate).unwrap();
+    h.choose(Open, Some(&other)).unwrap();
+    h.app
+        .world_mut()
+        .resource_mut::<EditorState>()
+        .cancel_pending_open();
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, active);
+    assert_eq!(h.history(), history);
+    assert!(
+        h.app
+            .world()
+            .resource::<EditorState>()
+            .pending_open
+            .is_none()
+    );
+
+    h.choose(Open, Some(&other)).unwrap();
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, active);
+    assert_eq!(h.history(), history);
+    h.app
+        .world_mut()
+        .resource_mut::<EditorState>()
+        .cancel_pending_open();
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, active);
+    assert_eq!(h.history(), history);
+
+    h.choose(Open, Some(&other)).unwrap();
+    h.frame(vec![]).drop_without_applying_deltas();
+    {
+        let mut editor = h.app.world_mut().resource_mut::<EditorState>();
+        let request = editor.file_context_identity().1;
+        editor.commit_pending_open(request).unwrap();
+    }
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, other.to_str().unwrap());
+    assert_eq!(h.current_json(), candidate);
+    assert_eq!(std::fs::read_to_string(active).unwrap(), original);
+    assert_eq!(std::fs::read_to_string(other).unwrap(), candidate);
+}
+
+#[test]
+fn picker_save_as_cancel_refusal_failure_and_success_preserve_history() {
+    use platform::PickerAction::SaveAs;
+    let mut h = Harness::new(egui::vec2(1280.0, 720.0));
+    let active = h.ui().file_path.clone();
+    let current = h.current_json();
+    let history = h.history();
+    std::fs::write(&active, "original bytes").unwrap();
+    let existing = h.directory.join("existing.json");
+    std::fs::write(&existing, "existing bytes").unwrap();
+    h.choose(SaveAs, None).unwrap();
+    assert!(
+        h.choose(SaveAs, Some(std::path::Path::new(&active)))
+            .is_err()
+    );
+    #[cfg(unix)]
+    {
+        let alias = h.directory.join("alias.json");
+        std::os::unix::fs::symlink(&active, &alias).unwrap();
+        assert!(h.choose(SaveAs, Some(&alias)).is_err());
+        let hardlink = h.directory.join("hardlink.json");
+        std::fs::hard_link(&active, &hardlink).unwrap();
+        assert!(h.choose(SaveAs, Some(&hardlink)).is_err());
+    }
+    let directory = h.directory.clone();
+    assert!(h.choose(SaveAs, Some(&directory)).is_err());
+    h.choose(SaveAs, Some(&existing)).unwrap();
+    assert!(h.ui().first_save.confirmation_open());
+    let modal = h.frame(vec![]);
+    h.click(&modal, "取消 / Cancel")
+        .drop_without_applying_deltas();
+    modal.drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, active);
+    assert_eq!(h.history(), history);
+    assert_eq!(
+        std::fs::read_to_string(&existing).unwrap(),
+        "existing bytes"
+    );
+
+    let destination = h.directory.join("copy.nvwa.json");
+    h.choose(SaveAs, Some(&destination)).unwrap();
+    assert_eq!(h.ui().file_path, active);
+    assert!(h.choose(SaveAs, Some(&existing)).is_err());
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, destination.to_str().unwrap());
+    assert_eq!(h.history(), history);
+    assert_eq!(std::fs::read_to_string(&destination).unwrap(), current);
+    assert_eq!(std::fs::read_to_string(&active).unwrap(), "original bytes");
+    h.save_without_confirmation();
+    assert_eq!(h.history(), history);
+    assert_eq!(std::fs::read_to_string(&active).unwrap(), "original bytes");
+
+    h.choose(SaveAs, Some(&existing)).unwrap();
+    let modal = h.frame(vec![]);
+    h.click(&modal, CONFIRM_FIRST_SAVE)
+        .drop_without_applying_deltas();
+    modal.drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, destination.to_str().unwrap());
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, existing.to_str().unwrap());
+    assert_eq!(h.history(), history);
+    assert_eq!(std::fs::read_to_string(existing).unwrap(), current);
+    assert_eq!(std::fs::read_to_string(&destination).unwrap(), current);
+    assert_eq!(std::fs::read_to_string(active).unwrap(), "original bytes");
+}
+
+#[test]
+fn picker_save_as_stale_confirmation_and_completion_do_not_switch_path() {
+    use platform::PickerAction::SaveAs;
+    let mut h = Harness::new(egui::vec2(1280.0, 720.0));
+    let active = h.ui().file_path.clone();
+    let existing = h.directory.join("existing.json");
+    std::fs::write(&existing, "existing bytes").unwrap();
+    h.choose(SaveAs, Some(&existing)).unwrap();
+    {
+        let mut editor = h.app.world_mut().resource_mut::<EditorState>();
+        editor
+            .apply(Command::SetTimeline { clips: Vec::new() })
+            .unwrap();
+    }
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert!(!h.ui().first_save.confirmation_open());
+    assert_eq!(std::fs::read_to_string(existing).unwrap(), "existing bytes");
+    let copy = h.directory.join("copy.json");
+    h.choose(SaveAs, Some(&copy)).unwrap();
+    h.app
+        .world_mut()
+        .resource_mut::<EditorState>()
+        .apply(Command::SetTimeline {
+            clips: nine_second_sequence(),
+        })
+        .unwrap();
+    let history = h.history();
+    h.frame(vec![]).drop_without_applying_deltas();
+    assert_eq!(h.ui().file_path, active);
+    assert_eq!(h.history(), history);
+    assert!(copy.is_file());
+    assert!(h.ui().save_notice.is_none());
 }
 
 #[test]

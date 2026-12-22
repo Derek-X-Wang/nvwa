@@ -1,5 +1,9 @@
 {
   "after": {
+    "Cargo.lock": {
+      "bytes": 145923,
+      "sha256": "441867c9f6de3b7797797fcbfe3413b54bc3b5793e24f3b4aae3d5baf5001d78"
+    },
     "assets/appearances/eyebrow001/SOURCE.json": {
       "bytes": 849,
       "sha256": "bbaf1ea83a75117c3d3500880f3070e9807f0b3ceb18e724aeb495c66ab04ba1"
@@ -72,33 +76,61 @@
       "bytes": 87322,
       "sha256": "aaca8d490b8b013f3f104008f718e938319fd069ff14e8983c04610d2bd5d592"
     },
+    "crates/nvwa-studio/Cargo.toml": {
+      "bytes": 1709,
+      "sha256": "1029bd93c27a2b611928fc928fcd4f9188b1bd4cd7b6abea93ede451f5fb7397"
+    },
     "crates/nvwa-studio/src/appearance_ui.rs": {
       "bytes": 3904,
       "sha256": "5ee9c24fc15c3338fbf651c1f8c14e143d35ee015cc6c0dbd4fd1c3a419c1c6a"
     },
     "crates/nvwa-studio/src/first_save.rs": {
-      "bytes": 8947,
-      "sha256": "2cdfb1133606f0f62d5f4dc07c0b739e8e3b17becfcdbf6d8703c41ca63934cc"
+      "bytes": 12433,
+      "sha256": "9ef251fe4d39c10b6a30543a616b1d67161a7cfa518db4e62237a1d43a739f3b"
     },
     "crates/nvwa-studio/src/lib.rs": {
-      "bytes": 99417,
-      "sha256": "23e1cd8679742825745c17300b4c22044bebbd8eae18a1be48589f915b1306ef"
+      "bytes": 101503,
+      "sha256": "6cfd738eb0b3f6e440032dd7440982a623b2718a755976627ffd44dba62e6cea"
     },
     "crates/nvwa-studio/src/lower_contour_ui_tests.rs": {
       "bytes": 8171,
       "sha256": "e3cae5144dfb281583ee5507aa2da2c459077072fdc0e88adf0f97b46565f641"
     },
+    "crates/nvwa-studio/src/platform.rs": {
+      "bytes": 25172,
+      "sha256": "93e0ca8a95e3601dadd09636bde60c5b4ddf08634f24a31f9cccc010f7fe869e"
+    },
     "crates/nvwa-studio/src/save_feedback_tests.rs": {
-      "bytes": 40131,
-      "sha256": "02691d369b15e81b29dc13d4971f06f4ad27571c49765a9e4d353ff3dc319c17"
+      "bytes": 47469,
+      "sha256": "d05de87cd8dab095b482be7c9066382ba4315305777e9b38d5f62250ba96be45"
     },
     "docs/agents/cli-authoring.md": {
       "bytes": 15746,
       "sha256": "8f9274146fff6222551f7e09e7b8b168931c9fa65017cdc8e64385338b862593"
     },
+    "experiments/65-b1-appearance-quality/preview/Cargo.lock": {
+      "bytes": 146008,
+      "sha256": "4a6d59356c32962721232f5635c85c57cb8db5c77fb21df08cf9f6ca2a36c0ac"
+    },
+    "experiments/66-b1-appearance-work/Cargo.lock": {
+      "bytes": 145940,
+      "sha256": "1fd38992fa339f2b5eb47a20d95b8cafb707d342c48d58b18ece063d6bf48768"
+    },
+    "experiments/68-b1-eye-render-diagnosis/Cargo.lock": {
+      "bytes": 145945,
+      "sha256": "4644c62e9cfc6144c48d87320be429344743ba1aa02a82d719c16a3d794895c8"
+    },
+    "experiments/68-b1-eye-render-diagnosis/test_prepare.py": {
+      "bytes": 8911,
+      "sha256": "b4e7562b0d1e92f1920f60db26a89cb45c33d3426683295b329691c246b57e75"
+    },
     "experiments/72-b1-admission-controls/eyebrow_source_context.py": {
       "bytes": 3354,
       "sha256": "ed922ba5f0b8a4e05b0bdd42cab6ca0722a9f248b068f1580de0854eed27c576"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/Cargo.lock": {
+      "bytes": 145856,
+      "sha256": "07a3a983786e46b18b19d4abeea8a9833879fc4f43cec4a9f0037fb43ca95217"
     },
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-cli/src/main.rs": {
       "bytes": 60479,
@@ -136,6 +168,10 @@
       "bytes": 86492,
       "sha256": "00bd88a677131a1ffbed4fe4fc2e6c459758bcf40fc97f4dd616aa67d396ff90"
     },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/Cargo.toml": {
+      "bytes": 1363,
+      "sha256": "909d902e11f8c9e6c51f501cb332ceb81eddb8586ebc76ba25656acddea9538e"
+    },
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/appearance_ui.rs": {
       "bytes": 3580,
       "sha256": "7e51e5988ea4054240ec2e7da79e0fc7aae2dbd58025da65abcfd69f83d119cb"
@@ -152,6 +188,10 @@
       "bytes": 7133,
       "sha256": "f1c130772705d4bf16e13182fd4949465812dc1356bfdb7c8fcff1055063aea0"
     },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/platform.rs": {
+      "bytes": 22638,
+      "sha256": "4425db0f5b244be56f7cf1fa1cc8932c418df1f53e4e5eef4d27224ed18fb88a"
+    },
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/save_feedback_tests.rs": {
       "bytes": 34273,
       "sha256": "6b69595fe19c0df161784250c820276aec724eaf3e74f197701f2709d2a8fecb"
@@ -159,6 +199,22 @@
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/docs/agents/cli-authoring.md": {
       "bytes": 14638,
       "sha256": "93f7338c7229bb942b5b08e5e0c3e4721fbcd731491b308c64e31ddc9ca12b12"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/65-b1-appearance-quality/preview/Cargo.lock": {
+      "bytes": 145941,
+      "sha256": "0a24bbc728e6ba9033de62fa4c3d1ffed514510a7aed96a1c81b330e7d6d9f1b"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/66-b1-appearance-work/Cargo.lock": {
+      "bytes": 145873,
+      "sha256": "4d8af7303ae1e495c6b2ad7755bdb49041d785bd0b4fc6f20e99b7ce3306a278"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/68-b1-eye-render-diagnosis/Cargo.lock": {
+      "bytes": 145878,
+      "sha256": "a967150d103f23a79379c2766170d111c1a41df361b0c769a10898b563f7c169"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/68-b1-eye-render-diagnosis/test_prepare.py": {
+      "bytes": 5961,
+      "sha256": "768fff3a590191702420ada035883bfc0c693ffee5af778fca1a5cad3ba71d21"
     },
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/run.py": {
       "bytes": 129354,
@@ -175,6 +231,10 @@
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_lower_contour_context.py": {
       "bytes": 6640,
       "sha256": "31b00d2b0185d638767aafcdd67c04db938ad21d39b69823fe8beac8e243ee8f"
+    },
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/73-high-poly-eyes/Cargo.lock": {
+      "bytes": 145892,
+      "sha256": "e7bfe0753b8e102c30d41501bba0b033adc8ce92388e789e09787937bacdfe39"
     },
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/73-high-poly-eyes/build.py": {
       "bytes": 5832,
@@ -224,6 +284,10 @@
       "bytes": 6869,
       "sha256": "b0fa7996f143f5fb33bdc2ea006fef1889411d56175d2cb8601601e838c9beeb"
     },
+    "experiments/73-high-poly-eyes/Cargo.lock": {
+      "bytes": 145959,
+      "sha256": "54a74dbc42e5dbce5cfbe14b0ac3306b613dd1d301a336d7a9fa6c9db040ba7f"
+    },
     "experiments/73-high-poly-eyes/build.py": {
       "bytes": 5892,
       "sha256": "f60c09c14daa293b62ba967cf4b0fb27f25fabfac27a94e3a13df8616af2fcaf"
@@ -254,6 +318,10 @@
     }
   },
   "before": {
+    "Cargo.lock": {
+      "bytes": 145856,
+      "sha256": "07a3a983786e46b18b19d4abeea8a9833879fc4f43cec4a9f0037fb43ca95217"
+    },
     "assets/appearances/eyebrow001/SOURCE.json": null,
     "assets/appearances/eyebrow001/eyebrow001.mhclo": null,
     "assets/appearances/eyebrow001/eyebrow001.mhmat": null,
@@ -299,6 +367,10 @@
       "bytes": 86492,
       "sha256": "00bd88a677131a1ffbed4fe4fc2e6c459758bcf40fc97f4dd616aa67d396ff90"
     },
+    "crates/nvwa-studio/Cargo.toml": {
+      "bytes": 1363,
+      "sha256": "909d902e11f8c9e6c51f501cb332ceb81eddb8586ebc76ba25656acddea9538e"
+    },
     "crates/nvwa-studio/src/appearance_ui.rs": {
       "bytes": 3580,
       "sha256": "7e51e5988ea4054240ec2e7da79e0fc7aae2dbd58025da65abcfd69f83d119cb"
@@ -315,6 +387,10 @@
       "bytes": 7133,
       "sha256": "f1c130772705d4bf16e13182fd4949465812dc1356bfdb7c8fcff1055063aea0"
     },
+    "crates/nvwa-studio/src/platform.rs": {
+      "bytes": 22638,
+      "sha256": "4425db0f5b244be56f7cf1fa1cc8932c418df1f53e4e5eef4d27224ed18fb88a"
+    },
     "crates/nvwa-studio/src/save_feedback_tests.rs": {
       "bytes": 34273,
       "sha256": "6b69595fe19c0df161784250c820276aec724eaf3e74f197701f2709d2a8fecb"
@@ -323,7 +399,24 @@
       "bytes": 14638,
       "sha256": "93f7338c7229bb942b5b08e5e0c3e4721fbcd731491b308c64e31ddc9ca12b12"
     },
+    "experiments/65-b1-appearance-quality/preview/Cargo.lock": {
+      "bytes": 145941,
+      "sha256": "0a24bbc728e6ba9033de62fa4c3d1ffed514510a7aed96a1c81b330e7d6d9f1b"
+    },
+    "experiments/66-b1-appearance-work/Cargo.lock": {
+      "bytes": 145873,
+      "sha256": "4d8af7303ae1e495c6b2ad7755bdb49041d785bd0b4fc6f20e99b7ce3306a278"
+    },
+    "experiments/68-b1-eye-render-diagnosis/Cargo.lock": {
+      "bytes": 145878,
+      "sha256": "a967150d103f23a79379c2766170d111c1a41df361b0c769a10898b563f7c169"
+    },
+    "experiments/68-b1-eye-render-diagnosis/test_prepare.py": {
+      "bytes": 5961,
+      "sha256": "768fff3a590191702420ada035883bfc0c693ffee5af778fca1a5cad3ba71d21"
+    },
     "experiments/72-b1-admission-controls/eyebrow_source_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/Cargo.lock": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-cli/src/main.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-cli/tests/appearance.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-core/src/appearance.rs": null,
@@ -333,16 +426,23 @@
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/b1.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/b1_lower_contour_tests.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-runtime/src/lib.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/Cargo.toml": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/appearance_ui.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/first_save.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/lib.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/lower_contour_ui_tests.rs": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/platform.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/crates/nvwa-studio/src/save_feedback_tests.rs": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/docs/agents/cli-authoring.md": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/65-b1-appearance-quality/preview/Cargo.lock": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/66-b1-appearance-work/Cargo.lock": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/68-b1-eye-render-diagnosis/Cargo.lock": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/68-b1-eye-render-diagnosis/test_prepare.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/run.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_contact_target_context.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_iris_context.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/72-b1-admission-controls/test_lower_contour_context.py": null,
+    "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/73-high-poly-eyes/Cargo.lock": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/73-high-poly-eyes/build.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/experiments/73-high-poly-eyes/frozen_context.py": null,
     "experiments/72-b1-admission-controls/fixtures/pre-v4-eyebrow001/scripts/build-web.sh": null,
@@ -366,6 +466,10 @@
     "experiments/72-b1-admission-controls/test_lower_contour_context.py": {
       "bytes": 6640,
       "sha256": "31b00d2b0185d638767aafcdd67c04db938ad21d39b69823fe8beac8e243ee8f"
+    },
+    "experiments/73-high-poly-eyes/Cargo.lock": {
+      "bytes": 145892,
+      "sha256": "e7bfe0753b8e102c30d41501bba0b033adc8ce92388e789e09787937bacdfe39"
     },
     "experiments/73-high-poly-eyes/build.py": {
       "bytes": 5832,

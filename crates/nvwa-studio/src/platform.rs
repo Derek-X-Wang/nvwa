@@ -5,6 +5,69 @@ use std::sync::{Mutex, mpsc};
 
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
 
+#[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+#[derive(Clone, Copy)]
+pub(super) enum PickerAction {
+    Open,
+    SaveAs,
+}
+
+/// Only choose a path. Document validation and persistence are owned by the
+/// existing Studio transaction, including its overwrite confirmation.
+#[cfg(target_os = "macos")]
+pub(super) fn choose_work_path(
+    action: PickerAction,
+    current: &str,
+) -> Result<Option<String>, String> {
+    use objc2::{MainThreadMarker, rc::autoreleasepool};
+    use objc2_app_kit::{NSModalResponseCancel, NSModalResponseOK, NSOpenPanel, NSSavePanel};
+    use objc2_foundation::{NSString, NSURL};
+
+    let mtm = MainThreadMarker::new().ok_or("File picker requires the main thread")?;
+    autoreleasepool(|_| {
+        let initial = std::path::absolute(current).map_err(|error| error.to_string())?;
+        let directory = initial
+            .parent()
+            .filter(|parent| parent.is_dir())
+            .and_then(|parent| parent.to_str())
+            .map(|parent| NSURL::fileURLWithPath_isDirectory(&NSString::from_str(parent), true));
+        let choose = |panel: &NSSavePanel| -> Result<Option<String>, String> {
+            if let Some(directory) = &directory {
+                panel.setDirectoryURL(Some(directory));
+            }
+            let response = panel.runModal();
+            if response == NSModalResponseCancel {
+                return Ok(None);
+            }
+            if response != NSModalResponseOK {
+                return Err("File picker failed".into());
+            }
+            let url = panel.URL().ok_or("File picker did not return a file")?;
+            if !url.isFileURL() {
+                return Err("Only local document files are supported".into());
+            }
+            let path = url.path().ok_or("Selected file has no path")?.to_string();
+            Ok(Some(path))
+        };
+        match action {
+            PickerAction::Open => {
+                let panel = NSOpenPanel::openPanel(mtm);
+                panel.setCanChooseFiles(true);
+                panel.setCanChooseDirectories(false);
+                panel.setAllowsMultipleSelection(false);
+                choose(&panel)
+            }
+            PickerAction::SaveAs => {
+                let panel = NSSavePanel::savePanel(mtm);
+                if let Some(name) = initial.file_name().and_then(|name| name.to_str()) {
+                    panel.setNameFieldStringValue(&NSString::from_str(name));
+                }
+                choose(&panel)
+            }
+        }
+    })
+}
+
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn validate_static_work_path(path: &str) -> Result<(), String> {
     if path.is_empty()
