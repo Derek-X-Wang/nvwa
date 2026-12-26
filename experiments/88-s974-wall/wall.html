@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wall · growth and contact</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#18252d;color:#eef0ee;font:15px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:24px}h1{font-size:27px;font-weight:650;margin:0}p{color:#b8c5c9;line-height:1.45;margin:8px 0}canvas{display:block;width:100%;height:auto;margin:16px 0;background:#1e3138;border:1px solid #425960;border-radius:8px}section{background:#22353d;padding:18px;border-radius:8px}label{display:block;font-weight:600}input{width:100%;accent-color:#e7af75;margin:12px 0}button,select{font:inherit;background:#344b53;color:#fff;border:1px solid #61777e;border-radius:5px;padding:8px 12px}button{cursor:pointer}output{float:right;font-variant-numeric:tabular-nums}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.legend{display:flex;gap:24px;flex-wrap:wrap;font-size:13px;color:#c0cdd0}.key{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:16px}.metric{border:1px solid #475d64;border-radius:5px;padding:10px;font-size:13px;color:#bbcbd0}.metric b{display:block;font-size:17px;color:#f1f3f2;font-variant-numeric:tabular-nums;margin-top:5px}#error{color:#ffb6a4}small{color:#aabec4}details{margin-top:18px}
+</style>
+</head>
+<body><main>
+<h1>Growth against a fixed wall</h1>
+<p>Two independently mounted rounded solids. Increase the lower body's axial-biased target rest volume, hold, then release. The upper body responds to elastic and contact forces. Checked peak full-height compression: 8.65%; the 30% target remains unmet.</p>
+<canvas id="scene" width="940" height="580" aria-label="Flat shaded growing lower soft body and upper solid mounted on a fixed wall"></canvas>
+<div class="legend"><span><i class="key" style="background:#e5a56f"></i>Growing lower</span><span><i class="key" style="background:#7ac8ca"></i>Passive upper</span><span><i class="key" style="background:#64747a"></i>Fixed wall</span><span>Dashed outline: upper free rest</span></div>
+<section>
+<div class="row"><label for="mode">Control</label><select id="mode"><option value="pair">Two bodies</option><option value="single">Lower only</option><option value="no-growth">Two bodies · no growth</option></select><button id="reset">Reset</button><button id="pause">Pause</button></div>
+<label for="growth" style="margin-top:16px">Requested lower rest volume <output id="target">100%</output></label>
+<input id="growth" type="range" min="1" max="2.2" step=".01" value="1">
+<p id="status" role="status"></p><p id="error" role="alert"></p>
+<div class="metrics" id="metrics"></div>
+</section>
+<details open><summary>Measurement and coverage</summary><p>Axial compression compares upper current full extent with its free rest extent. Pole compression follows the two material points at the free axial extrema. Contact-side pole lift and centroid lift are displacements along the upward contact axis. Lateral bulge is measured along both transverse axes. Target-relative volume error uses the current slowly changing rest volume. The wall is at Z = 0 and the rear patches have zero inverse mass.</p><p id="coverage"></p><p>Gap is the signed minimum over projected face/edge overlap events. Strict crossings check all distinct inter-body triangle pairs and all nonadjacent same-body pairs. These are discrete checks; they exclude coplanar and endpoint-only contact. The visible triangles are the exact simulation boundary.</p></details>
+</main>
+<script src="physics.js"></script>
+<script src="ui.js"></script>
+</body></html>
