@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Bodies pushing a hanging cloth</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;color:#e9edf0;background:#111820}*{box-sizing:border-box}body{margin:0}main{max-width:1080px;margin:auto;padding:22px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:clamp(20px,3vw,26px);letter-spacing:-.02em;margin:0;font-weight:650}p{margin:8px 0;color:#c3ced7}.pair{position:relative;margin:14px 0 12px;border:1px solid #334350;border-radius:10px;overflow:hidden}canvas{display:block;width:100%;aspect-ratio:8/5;max-height:66vh}.pair::after{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid #42525f}.pair span{position:absolute;top:10px;padding:3px 9px;border-radius:6px;background:#111820d9;font-weight:600;font-size:14px}.pair span:first-of-type{left:10px}.pair span:last-of-type{left:calc(50% + 10px)}button{font:inherit;cursor:pointer;color:#edf3f7;background:#263746;border:1px solid #526777;border-radius:7px;padding:7px 14px}button[aria-pressed=true]{background:#5c8399;color:#101820;border-color:#b0d1e1;font-weight:650}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #b3e5ff;outline-offset:3px}.views{display:flex;gap:6px}.controls{display:grid;grid-template-columns:82px minmax(80px,1fr) 62px;align-items:center;gap:4px 12px}#play{padding:7px 0}input{width:100%;margin:0;accent-color:#79bedb}output{font-variant-numeric:tabular-nums;text-align:right}.marks{grid-column:2;display:flex;font-size:12px;color:#a5b3be}.marks span{border-left:1px solid #526777;padding-left:5px;overflow:hidden;white-space:nowrap}.marks span.now{color:#fff;font-weight:650}details{margin-top:14px;border-top:1px solid #334350;padding-top:10px}summary{cursor:pointer;font-weight:600}li{margin:4px 0;color:#c3ced7}code{overflow-wrap:anywhere;font-size:12px}#error{color:#ffc0ae}@media(max-width:540px){main{padding:12px}canvas{aspect-ratio:1/1}.pair span{font-size:12px;top:6px;padding:2px 6px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Bodies pushing a hanging cloth</h1><div class="views" role="group" aria-label="Camera view"><button id="angle" aria-pressed="true">45°</button><button id="side" aria-pressed="false">Side</button></div></header>
+<p>On the left the two bodies grow, hold and shrink back, pushing the cloth; on the right the same cloth hangs over still bodies.</p>
+<div class="pair"><canvas id="view" aria-label="Two views at the same time and from the same camera. Left: cloth over moving bodies. Right: the same cloth over still bodies."></canvas><span>Bodies move</span><span>Bodies stay still</span></div>
+<div class="controls"><button id="play">Play</button><input id="time" type="range" min="0" step="1" value="0" aria-label="Time"><output id="clock" for="time">0.00 s</output><div class="marks" id="marks"></div></div>
+<p>One-way test: the bodies push the cloth, but the cloth does not push back. This is one square of cloth, not a garment.</p>
+<p id="error" role="alert"></p>
+<details id="details"><summary>Details</summary>
+<ul id="numbers"></ul>
+<ul>
+<li>One way only: the bodies were computed first, and the cloth never changes them.</li>
+<li>Checked at sampled moments only. Nothing is proven between them.</li>
+<li>Every picture is one computed frame, 60 for each second. Frames are never blended or smoothed. A slow screen skips frames.</li>
+<li>The cloth is one flat square, held only by its fixed top edge. There is no friction. Folding onto itself, touching the wall, sewn shapes and fit are not tested.</li>
+<li>Time starts after the cloth has first settled on the still bodies for 6 seconds.</li>
+<li>For viewing only, light is softened across the coarse faces and the cloth is slightly see-through. Shapes are not changed.</li>
+</ul>
+<p>Source: <code id="source"></code></p>
+</details>
+</main>
+<script id="metadata" type="application/json">__METADATA__</script>
+<script id="frames" type="application/octet-stream">__FRAMES__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),canvas=el('view');
+const status={frame:0,view:'angle',playing:false,draws:0,checksum:null,firstDrawMs:null,firstVisibleMs:null,first:null,error:null};
+window.clothPlayback=status;
+try {
+  const meta=JSON.parse(el('metadata').textContent),raw=atob(el('frames').textContent),bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  const data=new Float32Array(bytes.buffer),{frames,schedule}=meta,last=frames-1;
+  const bodySize=3*meta.body.count,clothSize=3*meta.cloth.count;
+  function fnv(values,hash=2166136261){for(const v of new Uint32Array(values.buffer,values.byteOffset,values.length))hash=Math.imul(hash^v,16777619);return hash>>>0;}
+  if(data.length!==frames*(bodySize+2*clothSize)||fnv(data)!==meta.checksum)throw Error('The stored frames are damaged.');
+  // Exact stored frames by whole index. There is no path that mixes two frames.
+  const bodyAt=(pane,t)=>{const at=pane?0:t*bodySize;return data.subarray(at,at+bodySize);};
+  const clothAt=(pane,t)=>{const at=frames*(bodySize+pane*clothSize)+t*clothSize;return data.subarray(at,at+clothSize);};
+
+  const gl=canvas.getContext('webgl',{alpha:false,antialias:true});
+  if(!gl)throw Error('WebGL is not available.');
+  const vertex=`attribute vec3 position;attribute vec3 normal;attribute vec2 weave;uniform vec3 camera;uniform vec3 right;uniform vec2 center;uniform vec2 scale;varying vec3 n;varying vec2 w;void main(){gl_Position=vec4((dot(position,right)-center.x)/scale.x,(position.y-center.y)/scale.y,-dot(position,camera)/8.0,1.0);n=normal;w=weave;}`;
+  const fragment=`precision highp float;varying vec3 n;varying vec2 w;uniform vec3 color;uniform vec3 camera;uniform float alpha;void main(){vec3 u=normalize(n);if(dot(u,camera)<0.0)u=-u;vec3 light=normalize(vec3(.38,.75,.83));vec3 c=color*(.5+.5*max(0.,dot(u,light)))+vec3(.1*pow(max(0.,dot(u,normalize(light+camera))),24.));if(w.x>=0.0){vec2 cell=abs(fract(w*5.0+.5)-.5);if(min(cell.x,cell.y)<.018)c*=.68;}gl_FragColor=vec4(c,alpha);}`;
+  function compile(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+  const program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));
+  gl.bindAttribLocation(program,0,'position');gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  const background=[17,25,34];gl.clearColor(...background.map(c=>c/255),1);
+  const attrs=Object.fromEntries(['position','normal','weave'].map(k=>[k,gl.getAttribLocation(program,k)]));
+  const uniforms=Object.fromEntries(['camera','right','center','scale','color','alpha'].map(k=>[k,gl.getUniformLocation(program,k)]));
+
+  function mesh(faces,color,grid) {
+    const index=faces.flat(),m={index,color,grid,count:Math.max(...index)+1,position:gl.createBuffer(),normal:gl.createBuffer(),weave:null};
+    if(grid){m.weave=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,m.weave);
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(index.flatMap(v=>[v%grid/(grid-1),Math.floor(v/grid)/(grid-1)])),gl.STATIC_DRAW);}
+    return m;
+  }
+  const colors=[[.45,.73,.84],[.94,.67,.53]];
+  const bodies=meta.body.parts.map((part,i)=>mesh(part.faces,colors[i]));
+  const cloth=mesh(meta.cloth.faces,[.95,.93,.86],meta.cloth.grid);
+  const wall=mesh([[0,1,2],[0,2,3],[4,6,5],[4,7,6],[0,4,5],[0,5,1],[1,5,6],[1,6,2],[2,6,7],[2,7,3],[3,7,4],[3,4,0]],[.29,.36,.41]);
+  const {lo,hi}=meta.bounds,edge=.35,wallPoints=new Float32Array([0,-.045].flatMap(z=>[lo[0]-edge,lo[1]-edge,z,hi[0]+edge,lo[1]-edge,z,hi[0]+edge,hi[1]+edge,z,lo[0]-edge,hi[1]+edge,z]));
+  function load(m,p) {
+    // Vertex positions are used as stored. Only the light direction is softened.
+    const {index}=m,smooth=new Float64Array(3*m.count),flat=[],position=new Float32Array(3*index.length),normal=new Float32Array(3*index.length);
+    for(let i=0;i<index.length;i+=3){
+      const [a,b,c]=[index[i]*3,index[i+1]*3,index[i+2]*3],u=[0,1,2].map(k=>p[b+k]-p[a+k]),v=[0,1,2].map(k=>p[c+k]-p[a+k]);
+      const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],length=Math.hypot(...n)||1;
+      flat.push(n.map(x=>x/length));
+      for(const at of [a,b,c])for(let k=0;k<3;k++)smooth[at+k]+=n[k];
+    }
+    const softness=m===wall?0:.78;
+    for(let i=0;i<index.length;i++){
+      const at=3*index[i],f=flat[Math.floor(i/3)],length=Math.hypot(smooth[at],smooth[at+1],smooth[at+2])||1;
+      for(let k=0;k<3;k++){position[3*i+k]=p[at+k];normal[3*i+k]=smooth[at+k]/length*softness+f[k]*(1-softness);}
+    }
+    for(const [key,values] of [['position',position],['normal',normal]]){gl.bindBuffer(gl.ARRAY_BUFFER,m[key]);gl.bufferData(gl.ARRAY_BUFFER,values,gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(attrs[key]);gl.vertexAttribPointer(attrs[key],3,gl.FLOAT,false,0,0);}
+    if(m.weave){gl.bindBuffer(gl.ARRAY_BUFFER,m.weave);gl.enableVertexAttribArray(attrs.weave);gl.vertexAttribPointer(attrs.weave,2,gl.FLOAT,false,0,0);}
+    else{gl.disableVertexAttribArray(attrs.weave);gl.vertexAttrib2f(attrs.weave,-1,-1);}
+    gl.uniform3fv(uniforms.color,m.color);
+  }
+  const paint=m=>gl.drawArrays(gl.TRIANGLES,0,m.index.length);
+  const stages=[
+    ()=>{gl.uniform1f(uniforms.alpha,1);load(wall,wallPoints);paint(wall);},
+    pane=>{gl.uniform1f(uniforms.alpha,1);const p=bodyAt(pane,status.frame);let at=0;for(const b of bodies){load(b,p.subarray(at,at+3*b.count));paint(b);at+=3*b.count;}},
+    pane=>{ // depth first, so only the nearest cloth layer is blended
+      load(cloth,clothAt(pane,status.frame));gl.colorMask(false,false,false,false);paint(cloth);gl.colorMask(true,true,true,true);
+      gl.uniform1f(uniforms.alpha,.8);gl.enable(gl.BLEND);paint(cloth);gl.disable(gl.BLEND);}
+  ];
+  const s=Math.SQRT1_2,cameras={angle:{camera:[s,0,s],right:[s,0,-s]},side:{camera:[1,0,0],right:[0,0,-1]}};
+  function render(onStage) {
+    const dpr=Math.min(devicePixelRatio||1,2),half=Math.max(1,Math.round(canvas.clientWidth*dpr/2)),h=Math.max(1,Math.round(canvas.clientHeight*dpr));
+    if(canvas.width!==2*half||canvas.height!==h){canvas.width=2*half;canvas.height=h;}
+    const {camera,right}=cameras[status.view],across=[];
+    for(const x of [lo[0],hi[0]])for(const z of [-.05,hi[2]])across.push(x*right[0]+z*right[2]);
+    const from=Math.min(...across),to=Math.max(...across),halfHeight=1.09*Math.max((hi[1]-lo[1])/2,(to-from)/2*h/half);
+    // One camera for both panes: only the viewport differs between them.
+    gl.uniform3fv(uniforms.camera,camera);gl.uniform3fv(uniforms.right,right);
+    gl.uniform2f(uniforms.center,(from+to)/2,(lo[1]+hi[1])/2);gl.uniform2f(uniforms.scale,halfHeight*half/h,halfHeight);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    for(const stage of stages){for(const pane of [0,1]){gl.viewport(pane*half,0,half,h);stage(pane);}if(onStage)onStage(half,h);}
+    if(gl.getError()!==gl.NO_ERROR)throw Error('Drawing failed.');
+    status.checksum=[0,1].map(pane=>fnv(clothAt(pane,status.frame),fnv(bodyAt(pane,status.frame))));status.draws++;
+  }
+  // Pixel evidence for the first drawing and the browser check. Counts and a
+  // small text map only; no picture is kept.
+  status.probe=()=>{
+    const shots=[];let half,h;
+    render((a,b)=>{half=a;h=b;const p=new Uint8Array(8*half*h);gl.readPixels(0,0,2*half,h,gl.RGBA,gl.UNSIGNED_BYTE,p);shots.push(p);});
+    const [walls,solid,full]=shots,apart=(a,i,b,j)=>Math.abs(a[i]-b[j])+Math.abs(a[i+1]-b[j+1])+Math.abs(a[i+2]-b[j+2])>12;
+    const panes=[0,1].map(pane=>{
+      const out={body:0,cloth:0,covered:0,left:half,right:-1,bottom:h,top:-1,map:[]};
+      const kind=(x,y)=>{const i=4*(y*2*half+pane*half+x),body=apart(solid,i,walls,i),over=apart(full,i,solid,i);return over?(body?'o':'#'):body?'B':apart(walls,i,background,0)?'.':' ';};
+      for(let y=0;y<h;y++)for(let x=0;x<half;x++){const k=kind(x,y);
+        if(k==='B'||k==='o')out.body++;
+        if(k==='#'||k==='o'){out.cloth++;out.left=Math.min(out.left,x);out.right=Math.max(out.right,x);out.bottom=Math.min(out.bottom,y);out.top=Math.max(out.top,y);}
+        if(k==='o')out.covered++;}
+      for(let r=0;r<30;r++)out.map.push(Array.from({length:56},(_,c)=>kind(Math.floor((c+.5)*half/56),h-1-Math.floor((r+.5)*h/30))).join(''));
+      return out;
+    });
+    let different=0;
+    for(let y=0;y<h;y++)for(let x=0;x<half;x++){const i=4*(y*2*half+x);if(apart(full,i,full,i+4*half))different++;}
+    return {half,height:h,panes,different};
+  };
+
+  const slider=el('time');slider.max=String(last);
+  const phases=[['Grow',0,schedule.rampEnd],['Hold',schedule.rampEnd,schedule.holdEnd],['Shrink back',schedule.holdEnd,schedule.releaseEnd],['Settle',schedule.releaseEnd,schedule.end]];
+  const marks=phases.map(([name,from,to])=>{const mark=document.createElement('span');mark.textContent=name;mark.style.flex=`${to-from} 1 0`;el('marks').append(mark);return mark;});
+  function show(frame) {
+    status.frame=frame;render();
+    slider.value=String(frame);el('clock').textContent=(frame/meta.fps).toFixed(2)+' s';
+    const now=Math.max(0,phases.findIndex(([,from,to])=>frame>=from&&(frame<to||to===last)));
+    marks.forEach((mark,i)=>mark.classList.toggle('now',i===now));slider.setAttribute('aria-valuetext',`${(frame/meta.fps).toFixed(2)} seconds, ${phases[now][0]}`);
+  }
+  let run=0;
+  function pause(){status.playing=false;run++;el('play').textContent=status.frame===last?'Replay':'Play';}
+  function play() {
+    if(status.frame===last)show(0);
+    status.playing=true;el('play').textContent='Pause';
+    const id=++run;let before=null,at=status.frame;
+    requestAnimationFrame(function step(now){
+      if(id!==run)return;
+      if(before!==null)at=Math.min(last,at+Math.min(now-before,250)*meta.fps/1000);
+      before=now;
+      if(Math.floor(at)!==status.frame)show(Math.floor(at));
+      if(status.frame===last)pause();else requestAnimationFrame(step);
+    });
+  }
+  el('play').onclick=()=>status.playing?pause():play();
+  slider.oninput=()=>{const frame=Math.round(Number(slider.value));status.frame=frame;pause();show(frame);};
+  function look(view){status.view=view;for(const k of ['angle','side'])el(k).setAttribute('aria-pressed',String(k===view));render();}
+  el('angle').onclick=()=>look('angle');el('side').onclick=()=>look('side');
+  for(const text of meta.numbers){const item=document.createElement('li');item.textContent=text;el('numbers').append(item);}
+  el('source').textContent=meta.source;
+
+  status.first=status.probe();show(0);status.firstDrawMs=performance.now();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{status.firstVisibleMs=performance.now();}));
+  new ResizeObserver(()=>render()).observe(canvas);
+} catch(error) {
+  status.error=String(error);el('error').textContent='The offline player could not start. '+error.message;
+  for(const id of ['play','time','angle','side'])el(id).disabled=true;
+}
+</script>
+</body>
+</html>
