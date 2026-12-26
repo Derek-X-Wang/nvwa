@@ -97,7 +97,8 @@ async function browserCheck(page,meta,expected,label) {
     await scrub(holdEnd);
     const angle=framed(await probe());picture('45 degrees, end of hold',angle);
     const sideState=await click('side');exact(sideState,holdEnd);assert.equal(sideState.view,'side');
-    const side=framed(await probe(),500,0); // seen edge-on, so less cloth showspicture('side, end of hold',side);
+    // Seen edge-on, so less cloth shows.
+    const side=framed(await probe(),500,0);picture('side, end of hold',side);
     // In the side view the wall is on the right, so outward is to the left.
     assert.ok(side.panes[0].left<side.panes[1].left-10,JSON.stringify({gate:'pushed outward',moving:side.panes[0].left,still:side.panes[1].left}));
     assert.equal((await click('angle')).view,'angle');
