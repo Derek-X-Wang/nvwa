@@ -1,0 +1,23 @@
+name: S985 fuller-size prototype
+on:
+  push:
+    branches: [brain/nvwa-s985-fuller-size]
+permissions:
+  contents: read
+jobs:
+  paired:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s985-fuller-size' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact source and clean runner
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Check measured grade and inherited stage gates
+        run: node experiments/s985-fuller-size/check.js

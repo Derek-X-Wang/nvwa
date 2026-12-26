@@ -1,0 +1,41 @@
+# S985 bounded fuller sizing
+
+Source-only isolated prototype for `brain/nvwa-s985-fuller-size`. The query-mode instructions for Derek's KB are preserved in the Home Repo's `os/docs/superpowers/plans/2026-07-15-kb-skill.md`. The existing local wiki index and relevant Seshloom, Relais Cloud and Nvwa pages have no cloth-sizing or offline garment-player solution. Use Seshloom's controlled matched comparison and Relais Cloud's pre-registered fail-closed judgement. The lookup uses the existing snapshot and makes no wiki, registry or skill changes.
+
+## One grade, two cuts
+
+- Verified eased-knit combination `da116abbd0d2c103670b65dc9ef7c9a552bfbf7f`, selected physics `e12d69dfe29604fc0399df6098939ccc5816bd43`. The original cut's full garment-state SHA-256 remains `34a6ef84ff9cf8add15b7e30fbd0d786c80cb52fc042186283d29e094915e59e`.
+- Both cuts use the same mild fuller torso and upper-chest ellipsoids from `178a0e9d2214ad5d61c92ecd2cdd3c1cc1d2072b`, with radii (.54,.76,.29) and (.60,.39,.285). All other body dimensions and motion are inherited. The frozen fuller failure is `18e33a2d597f3587854c05367fc002fb9da7f211`, [run 51957723258](https://github.com/Derek-X-Wang/nvwa/actions/runs/51957723258). The original-body historic held hem rise .1096671 remains historical context. The paired reference here uses the old cut on the same fuller body to isolate the grade.
+- Preregistered single grading increment is **+.025 model units in both horizontal elliptical radii** at the chest/armhole rings (rows 3–7). The corresponding ring weights from hem to collar are 0, .25, .65, 1, 1, 1, 1, 1, .35, 0. Vertical heights, the earlier curved/higher eased underarm, all neck, cuff and hem vertices, topology, seam paths and sewing correspondence are preserved. Enlarging both side openings and generating the sleeve middle ring from the enlarged shared seam keeps each sleeve sewn to its matching bodice opening. Rest edge and bend lengths are rebuilt by the original constructor. No scale of a completed garment, pinning, new physical parameters or diagnostic sweep.
+- Measure the actual 24-sided **virtual** chest ring at Y=.64 before the armhole cutouts and the two actual sewn armhole boundary perimeters from each rest mesh. The hosted job emits before, after and delta in model units. The virtual chest datum measures the intended chest girth even though the sleeve cutouts interrupt that horizontal ring. It is not an anthropometric measurement in centimeters. Both actual armhole perimeters must increase. Keep the original neckline and cuffs byte-identical and the same material (knit stretch .075, bend 12), masses, constraints, gravity 6, damping, collision skin .009, solver and original analytic body and camera.
+
+## Admission and evidence
+
+The original stage judge and exact audited inputs are reused. Every stage completes its diagnostic endpoint before its cut is judged. A failed cut freezes there, with no later solve for that cut. The other cut advances only after passing its own gates. This preserves the known old-cut failure as a matched reference without blocking a passing candidate's lower/recovery phase. Both are checked at 0.05 s sample intervals, with extension every tick.
+
+| Phase | Ticks | Gates |
+|---|---|---|
+| Release and static settling | 0–300 | Release free of body and nonincident cloth crossings/touch; original stage geometry, settling and root fit |
+| 30° turn and hold | 300–660 | Original stage geometry, settling and pre-lift root fit |
+| Right arm 32° to 75° and hold | 660–1080 | Original stage geometry, settling and hem/neckline gates |
+| Lower to 32° and recover | 1080–1500 | Original stage geometry, settling and recovery limits |
+
+At sampled states report vertex/edge/face body crossings, conservative clearance, nonincident transverse/coplanar/boundary self contacts and minimum capped clearance. Orientation diagnostics report maxima of faces with opposite rest normals in the yaw-removed body frame, abrupt (>90°) normal reversals between consecutive sampled states, and near-zero area (cross-product norm <= 1e-6 of rest). Free 3D cloth has no unique signed triangle area, so these are inversion proxies, not a count of unambiguous geometric inversion. They supplement the unchanged crossing gates without changing admission. Peak edge extension <=35% on every tick; original quiet samples speed <.16, drift <.05, upward contact correction >0, and retention gates remain.
+
+Neckline fixed material halves use absolute XYZ positions in the turning body frame, root Y=.94. At ticks 300, 660, 1080 each mean Y must be within .10 of the root and each side must have at least one boundary edge in the ±.12 Y band with <=.025 conservative clearance to neck or upper chest. Peak sampled side displacement norm from tick 660 <=.12 for each side; peak change in signed right-minus-left Y tilt <=.08. Held hem rise from tick 660 must be between -.05 and .1231. At tick 1500 recovery distances from tick 660 must be <=.05 for hem, both neck sides and COM, <=.08 for both cuffs. Log absolute neck centers, signed tilt Y and degrees, displacement peaks and hem rise/drop, original crossing gates and inversion proxies. Report the first failed phase and earliest sampled displacement/tilt breach (if reached), plus all available same-stage quantities and leave later unreached measures unset.
+
+Reference reproduction uses the 18e33a2 fuller held hem rise .1132080, right peak .1562240, peak tilt change .1055083, hold tilt 20.1248447°, max every-tick edge ratio 1.2655029, static/turn PASS and raise/hold FAIL. Earlier work's first tilt breach at tick 846 is a historical observation. The risk remains that one grade does not fix both gates. A candidate failure is a valid bounded result and no adjustment/sweep is authorized.
+
+## One hosted job and one private presentation slot
+
+Only the exact isolated push triggers a standard GitHub-hosted Ubuntu job. It checks the clean SHA, exact inherited audit/measurement sources, rest-state hash and size-step/stitched topology, then runs the two procedural cuts once. Logs are small text summaries and key marks. A candidate failure or reference drift is a failing job. The normal CI gates on main and PRs remain untouched. No install, cache, other jobs, asset files, screenshots, artifact upload, secrets, cloud resources or deployment. Hosted numeric evidence is not a visual review.
+
+Target local presentation budget **08:00–08:45 PT**: 08:00–08:12 one bake from exact clean checkout, 08:12–08:27 open and verify cold-open timing and matched marks/playback, 08:27–08:40 inspect and record the comparison, 08:40–08:45 report/close. If preparation completes before the slot, wait for brain assignment. No local testing, building, solving, rendering or opening before assignment. If generation/opening cannot fit the budget, report the actual blocker, hosted numbers and historical reference fallback rather than doing another solve or sweep.
+
+In the assigned slot, choose a private directory on Derek's Mac outside the source checkout, with a new output name, and run:
+
+```sh
+python3 -B experiments/s985-fuller-size/quick_bundle.py /private/local/directory/comparison.html "$(git rev-parse HEAD)"
+```
+
+The `31e1bfd` quickplay pattern verifies exact committed source bytes, bakes the admitted samples once, checks binary64 coordinate and interpolation round-trips, binds the payload checksum and writes a new single-file HTML atomically. A failed comparison is inspectable with its actual stopped stages, no solver is shipped in its player. It uses the inherited analytic fractional-tick poses and renderer with solid colors, no texture or line overlay; same body, camera, lighting and garment color in both panels. The file opens directly offline with deny-network CSP. No upload, solver, server or install on open. Target ~1 s, require <3 s from file navigation to the first painted matched frame and enabled Play; the page records measured navigation-relative time after two animation frames. Bake time is separate. View the actual local entry and seek/Play only during that single slot. All generated geometry, images and presentation remain private on Derek's Macs. A failed or unavailable local view must be reported distinctly from hosted numeric evidence.
