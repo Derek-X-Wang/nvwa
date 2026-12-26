@@ -1,0 +1,27 @@
+name: Round offline soft-body sample
+on:
+  push:
+    branches: [brain/nvwa-s955-round]
+permissions:
+  contents: read
+jobs:
+  round:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s955-round' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check exact source and all discrete sweep states
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          uname -sm
+          node --version
+          node experiments/87-s955-round/check.cjs
+      - name: Exercise offline slider in preinstalled hosted browser
+        shell: bash
+        run: python3 -B experiments/87-s955-round/browser_check.py

@@ -1,0 +1,26 @@
+# Round · two volumetric soft bodies
+
+Open [round.html](round.html) directly from disk. The page contains its own geometry generator, fixed-step solver, measurements and Canvas drawing code. No server or download is needed. Move the target center separation slider left, wait at contact, then move it right. The stationary orthographic camera, dashed undeformed mesh silhouettes at the actual centers and contact-axis/lateral measurements show the changing shape.
+
+## Source and scope
+
+This is a standalone synthetic experiment. The public [S939 revision d4b1efb](https://github.com/Derek-X-Wang/nvwa/commit/d4b1efbadf2b4f9fdbc4fcd1547662aefcf948cb) on `brain/nvwa-s939-soft-ci` and its [successful hosted run 51938624253](https://github.com/Derek-X-Wang/nvwa/actions/runs/51938624253) were audited. The run passed 8 tests, exact same-machine growth CSV replay, 720 growth and 960 press substeps. Across the recorded output frames, the growth/press crossing-pair maxima and sampled penetration were zero. Worst absolute target-relative volume errors were 3.230% and 1.448%, respectively. Those cuboid results do not certify the round mesh.
+
+The JavaScript port uses the same decoupled compressible Neo-Hookean volume and isochoric XPBD projections, positive tet winding, inverse lumped masses, projected vertex/face and edge/edge separation events, and strict crossing predicate. Scene, timestep, supports, contact policy and material parameters differ. This experiment uses only the directional envelope contact pass. It omits the earlier face-normal and volumetric-union sampled-contact passes. It adds same-body nonadjacent crossing measurement and rigid-pose control. Both shape and contact evolve through actual nodal integration and projection, with no contact-shape interpolation.
+
+## Parameters
+
+- Two identical generated unit-radius bodies, each with a 5 × 5 × 5 lattice mapped from a cube into a sphere. Six Freudenthal tets per cell. Each has 125 total points (98 surface, 27 internal), 384 tets and 192 outward boundary triangles. Both together have 250 points, 196 of them on the surface, 768 tets and 384 boundary triangles.
+- Initial center separation 2.40, initial x clearance 0.40. Target separation spans 1.54–2.40. Centers approach the chosen target at up to 0.45 units/s. Each sweep applies a mass-weighted center translation and a rigid orientation correction to stabilize the camera comparison. The final contact projection can shift the actual centers slightly from their targets. The rest shape is not imposed on the free nodes.
+- Fixed 1/60 s timestep, 5 sweeps per step, density 1, synthetic shear modulus 80 and bulk modulus 1600, reconstructed velocity damping exp(−8h). Solver time excludes geometric reporting and Canvas rendering. Browser time can run slower than wall time under load.
+- Spatial x-envelope contact uses a 1e-7 separation guard. Near-contact event span uses a 0.002 gap threshold. The left-surface x span and its lateral y/z widths characterize the flat area without assuming its desired shape. All dimensions are synthetic units.
+
+## Evidence and coverage
+
+The signed current tet volume is compared to the fixed, generated rest volume (3.9162849266 per body). Axis change is extent / rest extent − 1. Maximum nodal distance to translated rest is the release residual. Internal inverted tets have J ≤ 0. The solver rejects checked J ≤ 1e-6 and rolls back invalid prediction/solve steps. It checks every tet after prediction and every completed sweep, and the evaluated tet before each elastic projection.
+
+Projected clearance is the minimum signed x separation over both facing envelopes at vertices and edge intersections of common yz footprints. This is directional and discrete. The independent crossing metric visits all 36,864 cross-body boundary-triangle pairs and 34,416 within-body pairs not sharing a vertex, rejecting disjoint bounding boxes, then testing both directions of strict edge-through-triangle crossing. Coplanar, endpoint-only and near-tolerance intersections are excluded. Pair counts are witnesses, not intersection-curve counts. There is no continuous collision detection, general self-contact solver or full global injectivity proof.
+
+`node check.cjs` executes the exact embedded physics source and checks step 0 plus every step of the fixed 360-step trajectory: inward 1–115, hold 116–180, reverse 181–295, recover 296–360 (361 states, 25,732,080 eligible triangle-pair visits). The control suite detects a deliberately inverted tet, analytic target-relative volume change, strict cross-body and self crossings, shared-vertex exclusion, endpoint and coplanar exclusion, and overlapping bodies with a negative clearance followed by an event correction. Logs include phase maxima/minima, endpoints, timings and counts. Browser evidence separately uses actual Home/End range interactions in the offline page and checks all steps completed by that browser. No screenshots or local visual acceptance are included.
+
+The branch-scoped hosted workflow uses a standard Ubuntu runner, read-only checkout and preinstalled Node, Python, Chrome and ChromeDriver if available. It creates no exported replay, image, artifact, cache or deployment. If the preinstalled browser/driver is absent, the browser check is explicitly reported NOT-RUN. There is no replay substituted for live physics.
