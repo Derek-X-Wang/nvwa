@@ -212,7 +212,8 @@ test('drape uses generated contact geometry and permits both sides to fall', t =
 
 test('cylinder grab target and free vertices respect collision projection', () => {
   const cloth = new Cloth({ mode: 'cylinder', gravity: 0 });
-  const v = index(7, 7);
+  const center = (GRID - 1) / 2;
+  const v = index(center, center);
   assert.ok(cloth.beginGrab('grab', v));
   cloth.moveGrab('grab', [0, 0, 0]);
   tick(cloth, 12);

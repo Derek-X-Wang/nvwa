@@ -100,3 +100,26 @@ against the held square. The firm/soft cotton held mean tensile strains
 were 0.00851/0.00900 under that same command. These are qualitative solver
 properties, not calibrated cotton data. All faces were intact in both
 disarmed modes; original topology-cut and release checks passed.
+
+## 4. Density
+
+The prototype increases the square from 15×15 (225 vertices, 392 faces,
+616 edges) to 21×21 (441 vertices, 800 faces, 1,240 edges), 2.04× the
+face count. Both resolutions use the same implementation and scripted
+input in the same hosted process, measured in pairs of consecutive 120 Hz
+steps. No render, scheduler or input-display time is included.
+
+The initial mesh-factory candidate failed to load due to strict-mode JS
+parameter syntax ([run](https://github.com/Derek-X-Wang/nvwa/actions/runs/51940794364)).
+The corrected factory ran 14/15 controls ([run](https://github.com/Derek-X-Wang/nvwa/actions/runs/51941027965)).
+Its sole failed original control used a hard-coded center index which
+became off-center; the next candidate restores the original center location
+without changing any assertion. Dense sampled hanging crossings were zero,
+and all 240 ticks of each cylinder resolution/material had zero continuous
+mesh crossings. Dense Cotton peak ratio was 1.208× vs Stretch 4.538×.
+The largest-manual-pull tail was still moving at one second, 0.465 units
+from idle, a closer position than the coarse stage-2 candidate. Hosted
+CPU-only pair p95 was 12.79 ms for dense hanging Stretch and 13.97 ms
+for dense hanging Cotton. Cotton had 3 of 120 pairs exceeding 16.67 ms
+before any drawing. Actual skipped steps and 60 Hz frame pacing are
+unverified and must be checked with the exact local candidate.

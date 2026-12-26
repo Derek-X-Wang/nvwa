@@ -19,6 +19,8 @@
   let cloth;
   let replay = null;
   let camera;
+  let solid = [];
+  let facets = [];
   let last = null;
   let accumulator = 0;
   let skipped = 0;
@@ -89,6 +91,8 @@
     const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
     const up = cross(view, right);
     camera = { width, height, right, up, view, scale: Math.min(width / 4.1, height / 4.0), centerY: cloth.mode === 'cylinder' ? -0.20 : 0 };
+    solid = cloth.mode === 'cylinder' ? cylinderItems() : [];
+    facets = solid.map(item => solidFacet(item.points)).filter(Boolean);
   }
 
   function project(p) {
@@ -180,8 +184,6 @@
     background();
     const world = Array.from({ length: GRID * GRID }, (_, v) => point(cloth.positions, v));
     const screen = world.map(project);
-    const solid = cloth.mode === 'cylinder' ? cylinderItems() : [];
-    const facets = solid.map(item => solidFacet(item.points)).filter(Boolean);
     for (const item of solid) polygon(item.points, item.fill);
     const items = [];
     for (const face of cloth.faces) {
@@ -210,7 +212,10 @@
     }
     items.sort((a, b) => a.depth - b.depth);
     for (const item of items) {
-      if (item.fill) {
+      if (!facets.length) {
+        if (item.fill) polygon(item.points, item.fill);
+        else line(item.points, item.color, item.width);
+      } else if (item.fill) {
         path(item.points);
         ctx.closePath();
         // The opaque visible cylinder facets tile its projection. Cut only

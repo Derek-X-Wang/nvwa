@@ -197,7 +197,10 @@
         if (b.low[0] > a.high[0] + SELF_SKIN) break;
         if (a.low[1] > b.high[1] + SELF_SKIN || b.low[1] > a.high[1] + SELF_SKIN ||
             a.low[2] > b.high[2] + SELF_SKIN || b.low[2] > a.high[2] + SELF_SKIN) continue;
-        if (a.face.some(v => b.face.includes(v))) continue;
+        const [a0, a1, a2] = a.face, [b0, b1, b2] = b.face;
+        if (a0 === b0 || a0 === b1 || a0 === b2 ||
+            a1 === b0 || a1 === b1 || a1 === b2 ||
+            a2 === b0 || a2 === b1 || a2 === b2) continue;
         projectTriangleContact(p, previous, mass, a.face, b.face);
       }
     }
