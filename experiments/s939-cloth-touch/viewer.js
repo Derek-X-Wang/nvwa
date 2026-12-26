@@ -5,6 +5,7 @@
     Cloth, Replay, DT, GRID, SPACING, CYLINDER_RADIUS, CYLINDER_DRAW_HALF_LENGTH, TEAR_RATIO, TEAR_TICKS,
     THREAD_START, REPLAY_TICKS, alphaForRatio, point,
   } = ClothTouch;
+  const { solidFacet, occludedPolygons, visibleSegments } = ClothDepth;
   const $ = id => document.getElementById(id);
   const canvas = $('cloth');
   const ctx = canvas.getContext('2d');
@@ -149,7 +150,7 @@
   function cylinderItems() {
     const items = [];
     const count = 56;
-    const lengthSegments = 12;
+    const lengthSegments = 1; // axial strips are planar and share one shade
     const ring = (x, angle) => [x, CYLINDER_RADIUS * Math.cos(angle), CYLINDER_RADIUS * Math.sin(angle)];
     for (let i = 0; i < count; i++) {
       const a = i * 2 * Math.PI / count;
@@ -176,7 +177,10 @@
     background();
     const world = Array.from({ length: GRID * GRID }, (_, v) => point(cloth.positions, v));
     const screen = world.map(project);
-    const items = cloth.mode === 'cylinder' ? cylinderItems() : [];
+    const solid = cloth.mode === 'cylinder' ? cylinderItems() : [];
+    const facets = solid.map(item => solidFacet(item.points)).filter(Boolean);
+    for (const item of solid) polygon(item.points, item.fill);
+    const items = [];
     for (const face of cloth.faces) {
       const points = face.map(v => screen[v]);
       const ratio = cloth.faceRatio(face);
@@ -203,8 +207,21 @@
     }
     items.sort((a, b) => a.depth - b.depth);
     for (const item of items) {
-      if (item.fill) polygon(item.points, item.fill);
-      else line(item.points, item.color, item.width);
+      if (item.fill) {
+        path(item.points);
+        ctx.closePath();
+        // The opaque visible cylinder facets tile its projection. Cut only
+        // the portions of this triangle that are actually behind those planes.
+        for (const cut of occludedPolygons(item.points, facets)) {
+          ctx.moveTo(cut[0].x, cut[0].y);
+          for (let i = 1; i < cut.length; i++) ctx.lineTo(cut[i].x, cut[i].y);
+          ctx.closePath();
+        }
+        ctx.fillStyle = item.fill;
+        ctx.fill('evenodd');
+      } else {
+        for (const segment of visibleSegments(item.points, facets)) line(segment, item.color, item.width);
+      }
     }
     for (let v = 0; v < world.length; v++) {
       if (!cloth.baseMass[v]) circle(screen[v], 2.5, '#677b7c');

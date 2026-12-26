@@ -47,6 +47,76 @@
     }
   }
 
+  // The rendered triangle is continuous, not three isolated collision points.
+  // Find the closest material point to the cylinder axis in its yz projection.
+  // A small physical clearance leaves room for neighboring constraints to
+  // converge; the vertex skin still handles the individual point contacts.
+  function projectCylinderFace(p, previous, inverseMass, face) {
+    const offsets = face.map(vertex => 3 * vertex);
+    const y = offsets.map(i => p[i + 1]);
+    const z = offsets.map(i => p[i + 2]);
+    const radius = CYLINDER_RADIUS + SKIN / 4;
+    if (Math.min(...y) >= radius || Math.max(...y) <= -radius ||
+        Math.min(...z) >= radius || Math.max(...z) <= -radius) return;
+    if (offsets.every(i => p[i] > CYLINDER_DRAW_HALF_LENGTH) ||
+        offsets.every(i => p[i] < -CYLINDER_DRAW_HALF_LENGTH)) return;
+
+    let closest = Infinity;
+    let weights;
+    for (let a = 0; a < 3; a++) {
+      const b = (a + 1) % 3;
+      const dy = y[b] - y[a], dz = z[b] - z[a];
+      const denom = dy * dy + dz * dz;
+      const t = denom > 1e-16 ? clamp(-(y[a] * dy + z[a] * dz) / denom, 0, 1) : 0;
+      const distanceSquared = (y[a] + t * dy) ** 2 + (z[a] + t * dz) ** 2;
+      if (distanceSquared < closest) {
+        closest = distanceSquared;
+        weights = [0, 0, 0];
+        weights[a] = 1 - t;
+        weights[b] = t;
+      }
+    }
+    const det = (y[1] - y[0]) * (z[2] - z[0]) - (z[1] - z[0]) * (y[2] - y[0]);
+    if (Math.abs(det) > 1e-14) {
+      const b = (-y[0] * (z[2] - z[0]) + z[0] * (y[2] - y[0])) / det;
+      const c = (-z[0] * (y[1] - y[0]) + y[0] * (z[1] - z[0])) / det;
+      if (b >= 0 && c >= 0 && b + c <= 1) {
+        weights = [1 - b - c, b, c];
+        closest = 0;
+      }
+    }
+    if (closest >= radius * radius) return;
+    let ny = 0, nz = 0;
+    for (let i = 0; i < 3; i++) {
+      ny += weights[i] * y[i];
+      nz += weights[i] * z[i];
+    }
+    const distance = Math.sqrt(closest);
+    if (distance < 1e-9) {
+      // A triangle straddling the axis has no radial normal there. Retain the
+      // side of its previous material point instead of choosing a random side.
+      ny = 0; nz = 0;
+      for (let i = 0; i < 3; i++) {
+        ny += weights[i] * previous[offsets[i] + 1];
+        nz += weights[i] * previous[offsets[i] + 2];
+      }
+      if (Math.hypot(ny, nz) < 1e-9) {
+        ny = y[0]; nz = z[0];
+      }
+    }
+    const normalLength = Math.hypot(ny, nz);
+    if (normalLength < 1e-12) return;
+    let mass = 0;
+    for (let i = 0; i < 3; i++) mass += inverseMass[face[i]] * weights[i] ** 2;
+    if (mass < 1e-12) return;
+    const correction = (radius - distance) / (mass * normalLength);
+    for (let i = 0; i < 3; i++) {
+      const scale = inverseMass[face[i]] * weights[i] * correction;
+      p[offsets[i] + 1] += scale * ny;
+      p[offsets[i] + 2] += scale * nz;
+    }
+  }
+
   // One distance constraint update, with accumulated multiplier within a tick.
   // Zero inverse mass means a fixed anchor or a kinematic pinch.
   function projectDistance(p, inverseMass, edge, alpha) {
@@ -261,6 +331,11 @@
           }
         }
         if (this.mode === 'cylinder') {
+          for (let v = 0; v < this.inverseMass.length; v++) {
+            if (this.inverseMass[v]) projectCylinder(p, 3 * v);
+          }
+          for (const face of this.faces) projectCylinderFace(p, this.previous, this.inverseMass, face);
+          // Other faces can move a shared vertex. Restore point clearance.
           for (let v = 0; v < this.inverseMass.length; v++) {
             if (this.inverseMass[v]) projectCylinder(p, 3 * v);
           }

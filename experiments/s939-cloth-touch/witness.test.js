@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
+const { solidFacet, occludedPolygons, visibleSegments } = require('./depth.js');
 const {
   Cloth, GRID, SIDE, SPACING, DT, CYLINDER_RADIUS: R,
   CYLINDER_DRAW_HALF_LENGTH: H, index, point,
@@ -83,14 +84,14 @@ function contains(points,p) {
   }
   return !(positive && negative);
 }
-function facets(camera) {
+function facets(camera, segments=12) {
   const result=[];
   const ring=(x,a)=>[x,R*Math.cos(a),R*Math.sin(a)];
   for(let i=0;i<56;i++){
     const a=i*2*Math.PI/56,b=(i+1)*2*Math.PI/56;
     if(dot([0,Math.cos((a+b)/2),Math.sin((a+b)/2)],camera.view)<=0) continue;
-    for(let j=0;j<12;j++){
-      const x0=H*(2*j/12-1),x1=H*(2*(j+1)/12-1);
+    for(let j=0;j<segments;j++){
+      const x0=H*(2*j/segments-1),x1=H*(2*(j+1)/segments-1);
       result.push(projectedFacet([ring(x0,a),ring(x1,a),ring(x1,b),ring(x0,b)].map(camera.project)));
     }
   }
@@ -99,9 +100,13 @@ function facets(camera) {
 }
 function painterAudit(triangles) {
   const camera=projection('cylinder'), solid=facets(camera);
-  let overlap=0,falseHidden=0,falseVisible=0;
+  const object=p=>({x:p[0],y:p[1],z:p[2]});
+  const array=p=>[p.x,p.y,p.z];
+  const clippedSolid=facets(camera,1).map(f=>solidFacet(f.points.map(object))).filter(Boolean);
+  let overlap=0,falseHidden=0,falseVisible=0,clippedFalseHidden=0,clippedFalseVisible=0;
   for(const triangle of triangles){
     const projected=triangle.map(camera.project), mean=average(projected)[2];
+    const cuts=occludedPolygons(projected.map(object),clippedSolid).map(cut=>cut.map(array));
     for(let a=1;a<12;a++) for(let b=1;a+b<12;b++){
       const c=12-a-b;
       const p=projected[0].map((x,i)=>(a*x+b*projected[1][i]+c*projected[2][i])/12);
@@ -112,9 +117,12 @@ function painterAudit(triangles) {
       overlap++;
       if(difference>0 && mean<facet.mean) falseHidden++;
       if(difference<0 && mean>facet.mean) falseVisible++;
+      const clipped=cuts.some(cut=>contains(cut,p));
+      if(difference>0 && clipped) clippedFalseHidden++;
+      if(difference<0 && !clipped) clippedFalseVisible++;
     }
   }
-  return {overlap,falseHidden,falseVisible};
+  return {overlap,falseHidden,falseVisible,clippedFalseHidden,clippedFalseVisible};
 }
 
 function bounds(points) {
@@ -153,6 +161,7 @@ function pull(mode, dx=1.35, dy=-1.35) {
   const samples=[];
   const started=performance.now();
   let maxStep=0, peakRatio=1, stepMs=0;
+  const worstSolid=Object.fromEntries(['vertices','edges','triangles'].map(k=>[k,{crossing:0,deepest:0,tick:0}]));
   let origin, released;
   const times=[60,84,108,120,121,128,150,180,210,240];
   for(let i=0;i<240;i++){
@@ -172,19 +181,25 @@ function pull(mode, dx=1.35, dy=-1.35) {
     cloth.step();
     stepMs+=performance.now()-start;
     maxStep=Math.max(maxStep,cloth.maxStep); peakRatio=Math.max(peakRatio,cloth.metrics().maxRatio);
+    const geometry=mode==='cylinder'?cylinderGeometry(cloth):null;
+    if(geometry) for(const key of Object.keys(worstSolid)){
+      const worst=worstSolid[key], current=geometry[key];
+      worst.crossing=Math.max(worst.crossing,current.crossing);
+      if(current.deepest>worst.deepest){worst.deepest=current.deepest;worst.tick=cloth.tick;}
+    }
     if(times.includes(cloth.tick)){
       const p=point(cloth.positions,tail);
       const sample={tick:cloth.tick,tail:p,tailSpeed:length(point(cloth.velocities,tail)),tailTravel:released?length(sub(p,released)):null,
         grabs:cloth.grabs.size,releaseContacts:cloth.releaseContacts.size,freeMass:cloth.inverseMass[tail],maxStep:cloth.maxStep,
         maxRatio:cloth.metrics().maxRatio};
       if(mode==='cylinder'){
-        sample.solid=cylinderGeometry(cloth);
+        sample.solid=geometry;
         if([60,108,120,180,240].includes(cloth.tick)) sample.painter=painterAudit(cloth.faces.map(f=>f.map(v=>point(cloth.positions,v))));
       }else sample.crossings=selfCrossings(cloth);
       samples.push(sample);
     }
   }
-  return {mode,dx,dy,grid:GRID,faces:cloth.faces.length,maxStep,peakRatio,steps:240,stepMs,elapsedMs:performance.now()-started,samples};
+  return {mode,dx,dy,grid:GRID,faces:cloth.faces.length,maxStep,peakRatio,steps:240,stepMs,elapsedMs:performance.now()-started,worstSolid:mode==='cylinder'?worstSolid:null,samples};
 }
 
 test('finite-cylinder continuous mesh and opaque depth ordering witness', t=>{
@@ -206,7 +221,22 @@ test('finite-cylinder continuous mesh and opaque depth ordering witness', t=>{
     }
   }
   assert.ok(strips.every(f=>minRadius(f)>R));
-  t.diagnostic(JSON.stringify({cylinder:report,opaqueNonintersecting:painterAudit(strips)}));
+  const opaque=painterAudit(strips);
+  t.diagnostic(JSON.stringify({cylinder:report,opaqueNonintersecting:opaque}));
+  assert.ok(opaque.falseHidden>0, 'old painter fails even on separated opaque cloth');
+  assert.equal(opaque.clippedFalseHidden+opaque.clippedFalseVisible,0);
+  for(const sample of report.samples) if(sample.painter) {
+    assert.equal(sample.painter.clippedFalseHidden+sample.painter.clippedFalseVisible,0);
+  }
+  for(const measure of Object.values(report.worstSolid)){
+    assert.equal(measure.crossing,0,JSON.stringify(measure));
+  }
+  const p=(x,y,z)=>({x,y,z});
+  const facet=solidFacet([p(-1,-1,0),p(1,-1,0),p(1,1,0),p(-1,1,0)]);
+  const visible=visibleSegments([p(-2,0,-1),p(2,0,1)],[facet]);
+  assert.equal(visible.length,2);
+  assert.equal(visible[0][1].x,-1);
+  assert.equal(visible[1][0].x,0);
 });
 
 test('hanging center down-right release witness through one second',t=>{
