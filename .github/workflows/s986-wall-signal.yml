@@ -1,0 +1,35 @@
+name: Wall protrusion signal
+on:
+  push:
+    branches: [brain/nvwa-s986-wall-signal]
+    paths:
+      - '.github/workflows/s986-wall-signal.yml'
+      - 'experiments/91-s986-wall-signal/**'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  reference:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s986-wall-signal' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+      - name: Check synthetic comparison and numerical measurements
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          node --check experiments/91-s986-wall-signal/geometry.cjs
+          node --check experiments/91-s986-wall-signal/metrics.cjs
+          node --check experiments/91-s986-wall-signal/check.cjs
+          node experiments/91-s986-wall-signal/check.cjs reference
