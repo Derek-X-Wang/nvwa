@@ -1,0 +1,31 @@
+name: Isolated S955 synthetic bilateral fold
+on:
+  push:
+    branches: [brain/nvwa-s955-fold]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s955-fold' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm source, exact control bytes, and licensed input tree
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:experiments/s939-body-transfer)" = 616315771d5811be0958b9fafd1d7a0b4e26e150
+          test "$(git rev-parse HEAD:assets/characters/mpfb-b1-v15)" = f38a27dc4dba0b92fddc025ade94f6f561f47362
+          printf 'SOURCE_HEAD=%s\nCONTROL_SOURCE=%s\n' "$GITHUB_SHA" 473adc045668eb21def6a68c59471f9a87abdcc3
+      - name: Run the exact prior control, including intersection witnesses
+        run: python3 -B experiments/s939-body-transfer/run.py
+      - name: Run the prior neutral and slider scoring entry point
+        run: python3 -B experiments/s939-body-transfer/run.py --prior-score
+      - name: Compare fixed-mask bilateral fold ablations
+        run: python3 -B experiments/s955-bilateral-fold/run.py
+      - name: Confirm checkout remained clean
+        if: ${{ always() }}
+        run: test -z "$(git status --porcelain --untracked-files=all)"
