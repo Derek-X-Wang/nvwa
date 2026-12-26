@@ -1,4 +1,6 @@
-use crate::math::{V, cofactor, det, edges, mul_mat};
+use crate::math::{
+    SURFACE_SAMPLES, V, closest_triangle, cofactor, det, edges, inside_tet, interpolate, mul_mat,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -360,6 +362,68 @@ fn contact_vertex(nodes: &mut [Node], id: usize, other: &Body) -> Result<(), Str
     Ok(())
 }
 
+// The first facing-vertex pass misses intersections between coarse face
+// witnesses and near the interface rim. Project penetrating surface samples
+// on both bodies against the closest point of the full opposing boundary.
+fn contact_samples(nodes: &mut [Node], source: &Body, other: &Body) -> Result<(), String> {
+    fn bounds(nodes: &[Node], body: &Body) -> (V, V) {
+        let first = nodes[body.nodes.start].x;
+        body.nodes.clone().fold((first, first), |(lo, hi), id| {
+            (lo.min(nodes[id].x), hi.max(nodes[id].x))
+        })
+    }
+    let (mut lo, mut hi) = bounds(nodes, other);
+    for &face in &source.surface {
+        for source_weights in SURFACE_SAMPLES {
+            let p = interpolate(face.map(|id| nodes[id].x), source_weights);
+            if p.0 < lo.0 || p.0 > hi.0 || p.1 < lo.1 || p.1 > hi.1 || p.2 < lo.2 || p.2 > hi.2 {
+                continue;
+            }
+            if !other
+                .tets
+                .iter()
+                .any(|tet| inside_tet(p, tet.ids.map(|id| nodes[id].x)))
+            {
+                continue;
+            }
+            let mut nearest = None;
+            let mut best_squared = f64::INFINITY;
+            for &target in &other.surface {
+                let (q, bary) = closest_triangle(p, target.map(|id| nodes[id].x));
+                let squared = (q - p).norm2();
+                if squared < best_squared {
+                    best_squared = squared;
+                    nearest = Some((target, q, bary));
+                }
+            }
+            let (target, q, target_weights) = nearest.ok_or("no valid closest contact triangle")?;
+            // q-p is the outward penetration vector. Points already on the
+            // boundary need no projection; avoid a zero normal.
+            if best_squared <= 1e-18 {
+                continue;
+            }
+            let denominator = (0..3)
+                .map(|i| {
+                    nodes[face[i]].inv_mass * source_weights[i].powi(2)
+                        + nodes[target[i]].inv_mass * target_weights[i].powi(2)
+                })
+                .sum::<f64>();
+            if !denominator.is_finite() || denominator <= 0.0 {
+                return Err("invalid sampled contact effective mass".into());
+            }
+            let correction = (q - p) / denominator;
+            for i in 0..3 {
+                nodes[face[i]].x =
+                    nodes[face[i]].x + correction * (nodes[face[i]].inv_mass * source_weights[i]);
+                nodes[target[i]].x = nodes[target[i]].x
+                    - correction * (nodes[target[i]].inv_mass * target_weights[i]);
+            }
+            (lo, hi) = bounds(nodes, other);
+        }
+    }
+    Ok(())
+}
+
 impl Scene {
     pub fn new(mode: Mode) -> Self {
         let mut nodes = Vec::new();
@@ -428,6 +492,11 @@ impl Scene {
                 for &id in &self.bodies[source].interface_nodes {
                     contact_vertex(&mut self.nodes, id, &self.bodies[1 - source])?;
                 }
+                contact_samples(
+                    &mut self.nodes,
+                    &self.bodies[source],
+                    &self.bodies[1 - source],
+                )?;
             }
             self.validate(next)?;
         }

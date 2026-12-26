@@ -189,6 +189,7 @@ fn growth_loads_other_body_and_replays_exactly() {
     let mut scene = Scene::new(Mode::Growth);
     let mut replay = Scene::new(Mode::Growth);
     let mut worst_penetration: f64 = 0.0;
+    let mut worst_at = (0, 0);
     for tick in 1..=FRAMES * SUBSTEPS {
         scene.step().unwrap();
         replay.step().unwrap();
@@ -201,8 +202,11 @@ fn growth_loads_other_body_and_replays_exactly() {
             }
         }
         if tick % SUBSTEPS == 0 {
-            for m in measure(&scene).unwrap() {
-                worst_penetration = worst_penetration.max(m.penetration);
+            for (body, m) in measure(&scene).unwrap().into_iter().enumerate() {
+                if m.penetration > worst_penetration {
+                    worst_penetration = m.penetration;
+                    worst_at = (tick / SUBSTEPS, body);
+                }
                 assert!(m.volume_error.abs() < 0.15, "volume drift {m:?}");
                 assert!(m.min_j > 0.1, "nearly collapsed element {m:?}");
             }
@@ -228,7 +232,7 @@ fn growth_loads_other_body_and_replays_exactly() {
     );
     assert!(
         worst_penetration < 0.03,
-        "excess sampled penetration {worst_penetration}"
+        "excess sampled penetration {worst_penetration} at (frame, body) {worst_at:?}; final metrics {result:?}"
     );
 }
 

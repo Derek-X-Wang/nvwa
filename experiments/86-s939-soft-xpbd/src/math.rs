@@ -86,6 +86,58 @@ pub fn edges([a, b, c, d]: [V; 4]) -> [V; 3] {
     [b - a, c - a, d - a]
 }
 
+// Vertices, edge midpoints, centroid and the three patch quadrature samples.
+pub const SURFACE_SAMPLES: [[f64; 3]; 10] = [
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0],
+    [0.5, 0.5, 0.0],
+    [0.0, 0.5, 0.5],
+    [0.5, 0.0, 0.5],
+    [1.0 / 3.0; 3],
+    [2.0 / 3.0, 1.0 / 6.0, 1.0 / 6.0],
+    [1.0 / 6.0, 2.0 / 3.0, 1.0 / 6.0],
+    [1.0 / 6.0, 1.0 / 6.0, 2.0 / 3.0],
+];
+
+pub fn interpolate([a, b, c]: [V; 3], [u, v, w]: [f64; 3]) -> V {
+    a * u + b * v + c * w
+}
+
+// Closest point on the closed triangle and its barycentric weights.
+pub fn closest_triangle(p: V, triangle @ [a, b, c]: [V; 3]) -> (V, [f64; 3]) {
+    let ab = b - a;
+    let ac = c - a;
+    let q = p - a;
+    let normal = ab.cross(ac);
+    let n2 = normal.norm2();
+    if n2 > 0.0 {
+        let v = q.cross(ac).dot(normal) / n2;
+        let w = ab.cross(q).dot(normal) / n2;
+        if v >= 0.0 && w >= 0.0 && v + w <= 1.0 {
+            let weights = [1.0 - v - w, v, w];
+            return (interpolate(triangle, weights), weights);
+        }
+    }
+    let mut best = (a, [1.0, 0.0, 0.0]);
+    for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+        let e = triangle[j] - triangle[i];
+        let t = if e.norm2() > 0.0 {
+            ((p - triangle[i]).dot(e) / e.norm2()).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let mut weights = [0.0; 3];
+        weights[i] = 1.0 - t;
+        weights[j] = t;
+        let point = interpolate(triangle, weights);
+        if (p - point).norm2() < (p - best.0).norm2() {
+            best = (point, weights);
+        }
+    }
+    best
+}
+
 // Squared distance to the closed triangle. Interior plane projection or
 // closest point on an edge; no assumption that the surface is convex.
 pub fn triangle_distance2(p: V, [a, b, c]: [V; 3]) -> f64 {

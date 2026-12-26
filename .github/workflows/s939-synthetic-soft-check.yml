@@ -12,6 +12,7 @@ jobs:
     env:
       CARGO_BUILD_JOBS: '2'
       CARGO_INCREMENTAL: '0'
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -23,14 +24,19 @@ jobs:
           test "$(uname -s)" = Linux
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
-          toolchain=stable
-          if rustup toolchain list | grep -q '^1\.95\.0-'; then toolchain=1.95.0; fi
-          rustup run "$toolchain" rustc --version
+          rustup run stable rustc --version
           printf 'CPU_ARCH=%s\n' "$(uname -m)"
           export CARGO_TARGET_DIR="$RUNNER_TEMP/s939-target"
-          rustup run "$toolchain" cargo test --manifest-path experiments/86-s939-soft-xpbd/Cargo.toml --release --locked --offline -- --test-threads=1
-          rustup run "$toolchain" cargo build --manifest-path experiments/86-s939-soft-xpbd/Cargo.toml --release --locked --offline
+          rustup run stable cargo test --manifest-path experiments/86-s939-soft-xpbd/Cargo.toml --release --locked --offline -- --test-threads=1
+      - name: Build standalone numeric probe
+        id: build
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/s939-target"
+          rustup run stable cargo build --manifest-path experiments/86-s939-soft-xpbd/Cargo.toml --release --locked --offline
       - name: Numeric synthetic benchmark and replay
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
