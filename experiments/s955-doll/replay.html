@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>S955 · Mannequin and sewn top</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eeeae4;color:#292a27;font:15px/1.45 system-ui,sans-serif}main{max-width:960px;margin:auto;padding:20px}h1{font-size:24px;letter-spacing:-.4px;margin:0 0 5px}p{margin:6px 0;color:#545852}canvas{display:block;width:100%;height:clamp(390px,66vh,660px);background:#f7f4ef;border:1px solid #c8c3ba;border-radius:8px}.controls{display:flex;gap:12px;align-items:center;margin:12px 0;flex-wrap:wrap}button{background:#273e3a;color:white;border:0;border-radius:5px;padding:9px 16px;font:inherit}button:disabled{opacity:.45}input[type=range]{flex:1;min-width:130px;accent-color:#356c66}output{font-variant-numeric:tabular-nums}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px 15px;padding:12px 0;border-top:1px solid #c8c3ba}.stats strong{display:block;font-size:17px;font-variant-numeric:tabular-nums}.small{font-size:13px}#stage{font-weight:650}#result{white-space:pre-wrap}code{font-size:12px}
+</style></head><body><main>
+<h1>Mannequin · sewn short-sleeved top</h1><p>Fixed three-quarter view. Gravity, then a slow turn and arm raise only if the preceding stage passes.</p>
+<canvas id="scene" aria-label="Fixed view of neutral procedural mannequin in a teal top"></canvas>
+<div class="controls"><button id="play" disabled>Play</button><input id="time" type="range" min="0" max="0" value="0" step="1" aria-label="Replay frame" disabled><output id="clock">0.00 s</output></div>
+<p id="stage" role="status">Generating geometry…</p>
+<div class="stats"><span>Body face crossings<strong id="body">—</strong></span><span>Cloth crossings<strong id="self">—</strong></span><span>Neck movement Y<strong id="neck">—</strong></span><span>Hem movement Y<strong id="hem">—</strong></span><span>Mean cloth speed<strong id="speed">—</strong></span></div>
+<p id="result" class="small"></p><p class="small">Generated from source entirely offline. The timeline contains 20 sampled frames per simulated second, with linear visual interpolation. Solid tests cover whole edges and faces at those frames. Values are unitless. Intermediate unsampled times and actual display cadence are unverified.</p>
+<script src="../s939-cloth-touch/cloth.js"></script><script src="doll.js"></script><script src="audit.js"></script><script src="viewer.js"></script>
+</main></body></html>

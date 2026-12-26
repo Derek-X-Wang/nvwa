@@ -102,25 +102,29 @@
     const grid=rings.map(([y,rx,rz])=>Array.from({length:N},(_,i)=>put([rx*Math.cos(2*Math.PI*i/N),y,rz*Math.sin(2*Math.PI*i/N)])));
     const at=(row,i)=>grid[row][(i+N)%N];
     const quad=(a,b,c,d,flip)=>{if(flip)faces.push([a,b,d],[b,c,d]);else faces.push([a,b,c],[a,c,d]);};
-    const holes=[{i:-2,sign:1},{i:10,sign:-1}];
-    const inHole=(row,i)=>row>=4 && row<7 && holes.some(h=>((i-h.i+N)%N)<4);
+    const holes=[{i:-3,sign:1},{i:9,sign:-1}];
+    const holeBottom=3,holeTop=7,holeWidth=6;
+    const inHole=(row,i)=>row>=holeBottom && row<holeTop && holes.some(h=>((i-h.i+N)%N)<holeWidth);
     for(let row=0;row<rings.length-1;row++) for(let i=0;i<N;i++) {
       if(!inHole(row,i)) quad(at(row,i),at(row,i+1),at(row+1,i+1),at(row+1,i),(row+i)%2);
     }
     hem.push(...grid[0]);neck.push(...grid.at(-1));
     for(const {i,sign} of holes) {
       // Traverse the cutout perimeter, in the same order as a cuff ring.
-      const loop=[];
-      for(let j=0;j<4;j++)loop.push(at(4,i+j));
-      for(let r=4;r<7;r++)loop.push(at(r,i+4));
-      for(let j=4;j>0;j--)loop.push(at(7,i+j));
-      for(let r=7;r>4;r--)loop.push(at(r,i));
+      const loop=[], angles=[];
+      function corner(r,j) {
+        loop.push(at(r,i+j));
+        const v=2*(r-holeBottom)/(holeTop-holeBottom)-1;
+        const u=sign*(2*j/holeWidth-1);
+        angles.push(Math.atan2(u,v));
+      }
+      for(let j=0;j<holeWidth;j++)corner(holeBottom,j);
+      for(let r=holeBottom;r<holeTop;r++)corner(r,holeWidth);
+      for(let j=holeWidth;j>0;j--)corner(holeTop,j);
+      for(let r=holeTop;r>holeBottom;r--)corner(r,0);
       const angle=rad(32), along=[sign*Math.sin(angle),-Math.cos(angle),0], across=[sign*Math.cos(angle),Math.sin(angle),0];
-      const pivot=[sign*.48,.65,0], center=add(pivot,scale(along,.58));
-      // Determine the cuff angle from the actual hole boundary, keeping the
-      // loop's cyclic order; this also works on the mirrored side.
-      const angles=loop.map(id=>{const p=sub(point(Float64Array.from(positions),id),pivot);return Math.atan2(p[2],dot(p,across));});
-      const cuff=angles.map(a=>put(add(center,add(scale(across,.245*Math.cos(a)),[0,0,.235*Math.sin(a)]))));
+      const pivot=[sign*.48,.65,0], center=add(pivot,scale(along,.60));
+      const cuff=angles.map(a=>put(add(center,add(scale(across,.22*Math.cos(a)),[0,0,.21*Math.sin(a)]))));
       const middle=loop.map((id,j)=>put(mix(point(Float64Array.from(positions),id),point(Float64Array.from(positions),cuff[j]),.52)));
       for(let j=0;j<loop.length;j++) {
         const k=(j+1)%loop.length;
