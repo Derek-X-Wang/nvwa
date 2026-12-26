@@ -11,7 +11,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  candidate:
+  interactive:
     if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s986-wall-signal' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -22,15 +22,14 @@ jobs:
           sparse-checkout: |
             experiments/90-s985-wall-lift
             experiments/91-s986-wall-signal
-      - name: Check Astra minimal paired continuation
+      - name: Check settled sizes and offline slider in memory
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
           node --version
-          node --check experiments/91-s986-wall-signal/geometry.cjs
-          node --check experiments/91-s986-wall-signal/metrics.cjs
-          node --check experiments/91-s986-wall-signal/attached-step.cjs
-          node --check experiments/91-s986-wall-signal/check.cjs
-          node experiments/91-s986-wall-signal/check.cjs candidate
+          for source in experiments/91-s986-wall-signal/interactive/{*.cjs,*.js}; do
+            node --check "$source"
+          done
+          node experiments/91-s986-wall-signal/interactive/check.cjs
