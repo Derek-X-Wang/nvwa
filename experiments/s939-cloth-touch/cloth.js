@@ -629,7 +629,7 @@
   }
 
   return {
-    Cloth, Replay, runReplay, compareReplay, projectDistance, stretchAlpha, alphaForRatio,
+    Cloth, Replay, runReplay, compareReplay, projectDistance, projectSelfContacts, stretchAlpha, alphaForRatio,
     GRID, SIDE, SPACING, DT, CYLINDER_RADIUS, CONTACT_RADIUS, CYLINDER_DRAW_HALF_LENGTH, TEAR_RATIO, TEAR_TICKS,
     ALPHA_MIN, THREAD_START, REPLAY_TICKS, GRAB_TICK, RELEASE_TICK, index, point, distance, edgeKey,
   };

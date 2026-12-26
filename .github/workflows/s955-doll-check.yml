@@ -1,0 +1,27 @@
+name: S955 procedural doll branch check
+on:
+  push:
+    branches: [brain/nvwa-s955-doll]
+permissions:
+  contents: read
+jobs:
+  sample:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s955-doll' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm exact source and runner
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+      - name: Preserve original cylinder, square, material and replay controls
+        timeout-minutes: 3
+        run: node --test --test-concurrency=1 experiments/s939-cloth-touch/replay.test.js experiments/s939-cloth-touch/witness.test.js
+      - name: Staged garment and body sample
+        timeout-minutes: 8
+        run: node experiments/s955-doll/check.js
