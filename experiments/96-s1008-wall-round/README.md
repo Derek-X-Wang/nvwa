@@ -93,3 +93,77 @@ That run could not answer whether the kink survives a finer mesh, so
 - A display-only subdivision of the held 3x coarse result, which the task
   allows if disclosed. Its added points are interpolated, not solved. The
   actual resulting triangles are audited, and failures are printed.
+
+## Results
+
+| Step | Source | Run | Time |
+| --- | --- | --- | ---: |
+| 1 mesh | `ae162b7e076945357af174b0da05087415cf536c` | [51986343149](https://github.com/Derek-X-Wang/nvwa/actions/runs/51986343149), no fine mesh passed | 7m11s |
+| 1 evidence, 2 growth | `ce47bd52a8e431064824e307fad142db5773c696` | [51987438999](https://github.com/Derek-X-Wang/nvwa/actions/runs/51987438999) | 5m00s |
+| 3 upper shear | `4bbd5769fa4b6223fe72588575b2453b1732f18b` | [51988109033](https://github.com/Derek-X-Wang/nvwa/actions/runs/51988109033) | 2m46s |
+
+In run 51987438999 the step 2 outline label says "fine mesh". That is a
+label error: step 2 ran on the 6-cell mesh. Both pinned 6-cell results
+replayed to within 1e-10.
+
+### Kink and resolution
+
+| Lower side outline, same place | 6 cells | 12 cells solved | Ratio |
+| --- | ---: | ---: | ---: |
+| 1.8x, contact on (ramp) | 18.44 deg | 7.11 deg | .385 |
+| 2.6x, contact off (ramp) | 21.10 deg | 7.90 deg | .374 |
+
+At 45 degrees the ratios are .538 and .441. The corner is mostly a coarse
+mesh effect. A mild bend survives: with the same material stencil at that
+point, the fine mesh turns 13.7 and 15.0 deg, against 12.2 deg at rest and
+18.5 and 21.7 deg on the coarse mesh. This is not shown at a 3x hold, which
+no fine run reached. Subdividing the held 3x coarse result keeps 84%
+(linear) or 64% (cubic) of the side corner and fails its audit: about .0098
+overlap and 125 or 115 crossing pairs. It must not be used as is.
+
+### Growth and upper shear, 6-cell mesh, 3x hold
+
+| Measure | Old 5093c04 | Graded 361a25e | Balanced, 15 | Balanced, 10 | Balanced, 7 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Front gain | .3641 | .4440 | .5864 | .5862 | .5861 |
+| Up gain | .7704 | .7839 | .7151 | .7203 | .7255 |
+| Front/up absolute | .473 | .566 | .820 | .814 | .808 |
+| Front/up rest-normalized | 1.112 | 1.333 | 1.929 | 1.915 | 1.901 |
+| Lower side corner, deg | 20.13 | 21.44 | 26.28 | 26.12 | 25.96 |
+| Upper centroid lift / height | .4596 | .4688 | .4232 | .4070 | .3909 |
+| Upper height retained | .874 | .875 | .880 | .857 | .833 |
+| Lower volume ratio | 2.986 | 2.988 | 2.984 | 2.984 | 2.984 |
+| Upper peak volume error | .29% | .30% | .27% | .31% | .33% |
+| Near patch within .002 | 3.44% | 3.07% | 2.44% | 3.08% | 3.55% |
+| Near patch within .02 | | 23.2% | 22.1% | 23.0% | 23.6% |
+
+Same underside faces, change from balanced 15:
+
+| Measure | 10 | 7 |
+| --- | ---: | ---: |
+| Underside plane depth | -9.9% | -19.4% |
+| Underside mean curvature | -8.3% | -16.7% |
+| Bottom cap plane depth | -12.1% | -22.9% |
+| Bottom cap mean curvature | -9.2% | -18.3% |
+| Flat width within .02, side view | -1.0% | -1.0% |
+| Flat width within .02, 45 deg | +4.5% | +9.8% |
+| Upper 45 deg corner | +5.6% | +18.2% |
+
+All three shear values passed every physical gate, contact-on and
+contact-off. The contact-off upper residual stayed 7.4e-13. The first
+failure in the whole round is the fine-mesh solver, not a material value.
+
+7 meets the preregistered rule and 10 narrowly misses it. Limits: the
+control's contact area goes from nearly flat (mean curvature +.05) to
+slightly dished (-.31) at 7, so part of the change is the upper wrapping the
+lower crown. The pinned per-patch sag reduction falls from .569 to .379. The
+pinned visual gates (normalized front/up <=1.75, near patch >=6%, sag >=60%)
+still fail for all balanced runs. The side corner is sharper than before.
+
+### Recommendation
+
+Partial, no visual adoption. Balanced growth with upper shear 7 is the
+numerical winner and may be used as the next integration's physics input.
+Keep the approved demo as the shown version. The evidence points to the
+fine-mesh solver as the next blocker for the visible kink. No garment,
+render, package or human visual check was made. The task stops here.
