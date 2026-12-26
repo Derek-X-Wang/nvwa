@@ -1,0 +1,33 @@
+name: S974 static 5 percent wall reference
+on:
+  push:
+    branches: [brain/nvwa-s974-wall-reference]
+    paths:
+      - '.github/workflows/s974-wall-reference.yml'
+      - 'experiments/91-s974-wall-reference/**'
+permissions:
+  contents: read
+jobs:
+  static-reference:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-wall-reference' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            experiments/89-s974-wall-contact
+            experiments/90-s974-wall-plane
+            experiments/91-s974-wall-reference
+      - name: Verify exact parent and solve the single static reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 3646613e6b16d854d4f50907fc3866dc2729e249
+          git diff --exit-code HEAD^ HEAD -- experiments/89-s974-wall-contact experiments/90-s974-wall-plane
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          node experiments/91-s974-wall-reference/check.cjs
