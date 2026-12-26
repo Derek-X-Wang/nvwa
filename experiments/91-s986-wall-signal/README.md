@@ -37,6 +37,32 @@ The contact patch has area .011783646394504008, projected area .0111418026203819
 
 Contact-on minimum sampled gap 9.999999997858944e-8, zero true crossings, self crossings, inversions or anchor/wall violations; minimum output determinant .8002585424391795 and intermediate determinant .5520701270749111. Its maximum moving-target volume errors were .0006668607421338457 and .0006178140515156194 as fractions. Last-half-second maximum drift 3.4156922605388366e-9, speed 2.1234986766180774e-8, minimum centroid rise fraction .03478236574625631, final maximum rest residual 2.8159346456504524e-7. The contact-off minimum gap was -.14535327504086887 with up to 50 intentional crossing pairs and upper maximum nodal residual 6.441752815387556e-13. Both recovered and separated.
 
+## Astra minimal candidate receipt
+
+[Run 51965684695](https://github.com/Derek-X-Wang/nvwa/actions/runs/51965684695) passed in 2m22s on source `5093c044706b912992eeed5566264223441fa540`. All hard paired physical and surface gates passed, first unmet gate `null`. The projected patch size is the only unmet tentative visual guide. Presentation and interpolation remain unverified.
+
+| Growth checkpoint | Actual lower volume / rest | Upper mass-centroid rise / rest height |
+| --- | ---: | ---: |
+| 1.8 | 1.797001961419697 | .196002692730326 |
+| 2.2 | 2.1942172502398805 | .28927257304960047 |
+| 2.6 | 2.5904313775728633 | .3763810394291717 |
+| 3 (ramp end) | 2.9858550587456025 | .4559790496049312 |
+| 3 (held) | 2.98587422723187 | .4595950021413861 |
+
+The last half-second minimum actual lower volume ratio was 2.9858742268863105, maximum 2.985874229124456; minimum upper mass-centroid rise fraction .45959498699510604. The maximum mass rise fraction during the trajectory was .46205787704906004 at tick 314 with target 3 and actual lower ratio 2.9859230411492144. At hold the upper mass-centroid displacement was .597473502783802, with height 1.3, current volume-centroid displacement .5965707456084266, whole bottom rise .7213560423323697, bottom-minus-mass-centroid .12388253954856776, and crown rise .5577825274306571. Contact-on held upper spring force in X was -4.3975021970610095 against a 4.394823200026495 positive contact load. Mean tangential upper backing rise was .5810455716691586. The matched contact-off upper mass-centroid rise fraction was 2.4074780624752107e-14 and maximum nodal residual 7.409798942426362e-13, with zero contact load.
+
+| Held surface measure | Actual | Tentative guide |
+| --- | ---: | ---: |
+| Projected patch / upper projection | .03435781302367135 | .10 (unmet) |
+| Rest patch sag reduction | .5751955308015946 | .50 |
+| Front depth gain | .05160548881301974 | .05 |
+| Crown rise / whole rest height | .42906348263896704 | .15 |
+| Height retained | .874174219306375 | .75 |
+
+Actual near patch area .026593638177286022, projected patch .02645853909646441, upper projection .7700879877958293, 19 faces, 21 shared edges. Contact, matched-off and rest plane RMS respectively .009957148448404802, .02343936839265589 and .023439368392695285; contact and matched-off normal RMS .08070817053719605 and .2065065396844109 radians; dihedral RMS .08459854688906691 and .10928517601609446 radians. The free upper cap mean outward and upward displacements were .016128198645423985 and .5871661747861061, with both-direction area fraction 1. The depth increased from .6 to .6309632932878119.
+
+Both trajectories completed 1141 states. Contact-on minimum gap 9.999999986409769e-8, zero body/self crossings, backing error zero continuously at the checked prediction/correction/output samples, zero wall or anchor error and no tetra inversions. Minimum output determinant .9007004897197207, intermediate determinant .7235033940317793; lower and upper maximum target-volume errors .0047466670407394496 and .0029432219903982038 as fractions. Last-half-second drift 2.6332365946538837e-7 and speed .000001552674932852084; final maximum rest residual 6.837691833244887e-7. Both separated and recovered. The contact-off intentional overlap reached -.8285190318540404 and 115 crossing pairs with zero self-crossing. The lower fixed patch had 6 nodes and area .6158196959288329 of 3.260172232777247; both complete backs had 49 wall-plane nodes. No player changes or Mac execution were made.
+
 ## Presentation outline after numerical signal
 
 1. Budget an initial five independently settled sizes at target ratios 1, 1.5, 2, 2.5 and 3 once the 3× candidate passes. Intermediate sizes retain all applicable physical safety/settling gates; the contact/shape signal must be preserved at the accepted endpoint. Refine only intervals that fail the swept-interpolation checks. Reuse the same accepted topology and fixed wall attachments. Keep the exact actual and target volume of every settled size in the package metadata.
