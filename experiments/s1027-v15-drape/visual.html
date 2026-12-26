@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<title>V15 long swatch diagnostic</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#0f171f;color:#e6edf2}*{box-sizing:border-box}body{margin:0}main{max-width:1240px;margin:auto;padding:20px}h1{font-size:25px;margin:0}p{margin:8px 0;color:#c0cdd5}.bar,.labels{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.labels{display:grid;grid-template-columns:1fr 1fr;text-align:center;padding:8px 0;color:#d5e2e9;font-weight:650}.pair{position:relative;border:1px solid #344653;border-radius:8px;overflow:hidden}.pair:after{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid #52616c;pointer-events:none}canvas{display:block;width:100%;height:auto}button{font:inherit;color:inherit;background:#263746;border:1px solid #526777;border-radius:6px;padding:6px 12px;cursor:pointer}button[aria-pressed=true]{background:#96bed4;color:#12202b}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #b3e5ff;outline-offset:3px}.controls{display:grid;grid-template-columns:95px 1fr 90px;align-items:center;gap:12px;margin-top:12px}input{width:100%;accent-color:#edb274}output{text-align:right;font-variant-numeric:tabular-nums}#overlay-wrap{margin:14px 0;max-width:600px}#overlay-wrap canvas{border:1px solid #344653;border-radius:8px}.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px}.legend i{display:inline-block;width:12px;height:12px;margin-right:5px;vertical-align:middle}details{border-top:1px solid #344653;margin-top:16px;padding-top:10px}summary{cursor:pointer;font-weight:650}code{overflow-wrap:anywhere}#error{color:#ffb9a0}
+</style></head><body><main>
+<div class="bar"><h1>V15 fixed-pose · long swatch</h1><div role="group" aria-label="Camera"><button id="angle" aria-pressed="true">45°</button> <button id="side" aria-pressed="false">Side + overlay</button></div></div>
+<p>Diagnostic rectangle, fixed top row, free sides and hem. V15 waist +6.47%, bust +4.24%, hip +2.58%. The hold comparison is a maximum swatch displacement of 8.77 mm.</p>
+<div class="labels"><span>Moving V15 mesh</span><span>Still V15 mesh</span></div>
+<div class="pair"><canvas id="scene" width="1200" height="660" aria-label="Matched camera views of the moving mesh and still mesh with the long swatch"></canvas></div>
+<div class="controls"><button id="play">Play</button><input id="time" type="range" min="0" max="50" step="1" value="0" aria-label="Computed sample"><output id="clock">0.0 s</output></div>
+<p id="scale"></p><p>Whole computed samples at 10 Hz. Growth 0–3 s, hold 3–5 s. No interpolation, displacement exaggeration or smoothed geometry.</p>
+<section id="overlay-wrap" hidden><h2>Side silhouettes at the same scale</h2><canvas id="overlay" width="600" height="660" aria-label="Overlay of body and cloth outlines, moving and fixed"></canvas>
+<div class="legend"><span><i style="background:#bac4cc"></i>Still body</span><span><i style="background:#66b9e4"></i>Moving body</span><span><i style="background:#ce9be6"></i>Still swatch</span><span><i style="background:#ffb46b"></i>Moving swatch</span></div><p>Outline projection omits occlusion for comparison. Coincident outlines may hide one another.</p></section>
+<p id="error" role="alert"></p><details id="details"><summary>Details</summary><ul>
+<li>Numerical source <code>8e0db95904526f6ae5c4dc735523d3047dbd7b22</code>, run 52025039102. Common live quiet fork at 8 s.</li>
+<li>Previous six-second default settlement failed at 6.37 mm of half-second drift (run 52024225501). The original sportsuit intersected V15 at default (run 52023376357). Existing shoulder and full-motion failures remain.</li>
+<li>One-way changing body mesh, fixed rest size, no garment or fit assessment. The numerical checks sample collisions; they do not cover times between samples.</li>
+<li>Model metres × 4 solver units. Orthographic camera, common scale and fixed frame; shaded triangle faces, no smoothing. Time starts after identical quiet settling.</li>
+</ul></details></main>
+<script id="meta" type="application/json">__META__</script><script id="frames" type="application/octet-stream">__FRAMES__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), canvas=el('scene'), overlay=el('overlay'), W=600,H=660;
+const state={frame:0,view:'angle',playing:false,draws:0,verifiedBuffers:0,ready:false,error:null};window.diagnostic=state;
+async function start(){
+  const meta=JSON.parse(el('meta').textContent),raw=atob(el('frames').textContent),bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  const sha=async a=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',a))).map(x=>x.toString(16).padStart(2,'0')).join('');
+  const data=new Float32Array(bytes.buffer),B=meta.body*3,S=meta.cloth*3,bodyIndex=Uint16Array.from(meta.bodyIndices),clothIndex=Uint16Array.from(meta.clothIndices);
+  if(data.length!==meta.frames*meta.stride||await sha(bytes)!==meta.dataHash||await sha(bodyIndex)!==meta.bodyIndexHash||await sha(clothIndex)!==meta.clothIndexHash)throw Error('Display payload hash mismatch');
+  state.dataHash=await sha(bytes);state.bodyIndexHash=await sha(bodyIndex);state.clothIndexHash=await sha(clothIndex);
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true});if(!gl)throw Error('WebGL2 unavailable');
+  const vertex=`#version 300 es
+  in vec3 position;uniform vec3 camera,right;uniform vec2 center,halfSize;uniform float depth;out vec3 world;
+  void main(){world=position;gl_Position=vec4((dot(position,right)-center.x)/halfSize.x,(position.y-center.y)/halfSize.y,-dot(position,camera)/depth,1.0);}`;
+  const fragment=`#version 300 es
+  precision highp float;in vec3 world;uniform vec3 color;out vec4 frag;
+  void main(){vec3 n=normalize(cross(dFdx(world),dFdy(world)));float light=.58+.42*abs(dot(n,normalize(vec3(.38,.75,.83))));frag=vec4(color*light,1.0);}`;
+  function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+  const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));gl.bindAttribLocation(program,0,'position');gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);
+  const u=Object.fromEntries(['camera','right','center','halfSize','depth','color'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(15/255,23/255,31/255,1);gl.enableVertexAttribArray(0);
+  function mesh(index,color){const positions=gl.createBuffer(),faces=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,faces);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index,gl.STATIC_DRAW);const read=new Uint16Array(index.length);gl.getBufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,read);if(!read.every((v,i)=>v===index[i]))throw Error('Index readback mismatch');return {positions,faces,count:index.length,color};}
+  const body=mesh(bodyIndex,[.46,.62,.76]),cloth=mesh(clothIndex,[.95,.66,.33]);
+  const s=Math.SQRT1_2,views={angle:{camera:[s,0,s],right:[s,0,-s]},side:{camera:[1,0,0],right:[0,0,-1]}};
+  const corners=[];for(const x of [meta.lo[0],meta.hi[0]])for(const y of [meta.lo[1],meta.hi[1]])for(const z of [meta.lo[2],meta.hi[2]])corners.push([x,y,z]);
+  const dot=(a,b)=>a.reduce((sum,v,k)=>sum+v*b[k],0), span=vs=>Math.max(...vs)-Math.min(...vs);
+  const ppu=Math.min((H-28)/(meta.hi[1]-meta.lo[1]),(W-28)/Math.max(...Object.values(views).map(v=>span(corners.map(p=>dot(p,v.right))))));
+  state.pixelsPerMetre=ppu*4;
+  function view(){const v=views[state.view],across=corners.map(p=>dot(p,v.right));gl.uniform3fv(u.camera,v.camera);gl.uniform3fv(u.right,v.right);gl.uniform2f(u.center,(Math.max(...across)+Math.min(...across))/2,(meta.lo[1]+meta.hi[1])/2);gl.uniform2f(u.halfSize,W/(2*ppu),H/(2*ppu));gl.uniform1f(u.depth,1.1*Math.max(...corners.map(p=>Math.abs(dot(p,v.camera)))));}
+  function positions(pane,type){const at=state.frame*meta.stride;if(type==='body')return data.subarray(pane?0:at,(pane?0:at)+B);const j=at+B+pane*S;return data.subarray(j,j+S);}
+  function draw(m,p,verify){gl.bindBuffer(gl.ARRAY_BUFFER,m.positions);gl.bufferData(gl.ARRAY_BUFFER,p,gl.DYNAMIC_DRAW);if(verify){const read=new Float32Array(p.length);gl.getBufferSubData(gl.ARRAY_BUFFER,0,read);if(!read.every((v,i)=>Object.is(v,p[i])))throw Error('Position readback mismatch');state.verifiedBuffers++;}gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,m.faces);gl.uniform3fv(u.color,m.color);gl.drawElements(gl.TRIANGLES,m.count,gl.UNSIGNED_SHORT,0);}
+  function render(mode='full',verify=false){view();gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);for(let pane=0;pane<2;pane++){gl.viewport(pane*W,0,W,H);if(mode!=='cloth')draw(body,positions(pane,'body'),verify);if(mode!=='body')draw(cloth,positions(pane,'cloth'),verify);}if(gl.getError()!==gl.NO_ERROR)throw Error('WebGL draw error');}
+  const pixels=()=>{const a=new Uint8Array(2*W*H*4);gl.readPixels(0,0,W*2,H,gl.RGBA,gl.UNSIGNED_BYTE,a);return a;};
+  const apart=(a,i,b,j)=>a[i]!==b[j]||a[i+1]!==b[j+1]||a[i+2]!==b[j+2];
+  const occupied=(a,i)=>a[i]!==15||a[i+1]!==23||a[i+2]!==31;
+  function masks(a,pane){const m=new Uint8Array(W*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++)m[y*W+x]=Number(occupied(a,4*(y*2*W+pane*W+x)));return m;}
+  function outline(mask,x,y){const i=y*W+x;return mask[i]&&(!x||x===W-1||!y||y===H-1||!mask[i-1]||!mask[i+1]||!mask[i-W]||!mask[i+W]);}
+  function makeOverlay(bodyPixels,clothPixels){const bm=[0,1].map(p=>masks(bodyPixels,p)),cm=[0,1].map(p=>masks(clothPixels,p)),ctx=overlay.getContext('2d'),image=ctx.createImageData(W,H);let bodyDiff=0,clothDiff=0,lines=0;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,j=4*((H-1-y)*W+x);bodyDiff+=bm[0][i]!==bm[1][i];clothDiff+=cm[0][i]!==cm[1][i];let c=[15,23,31];if(outline(bm[1],x,y))c=[186,196,204];if(outline(bm[0],x,y))c=[102,185,228];if(outline(cm[1],x,y))c=[206,155,230];if(outline(cm[0],x,y))c=[255,180,107];if(c[0]!==15)lines++;image.data.set([...c,255],j);}ctx.putImageData(image,0,0);return {bodyDiff,clothDiff,lines};}
+  function probe(){render('body');const bodies=pixels();render('cloth');const sheets=pixels();render();const full=pixels(),panes=[];let different=0;
+    for(let pane=0;pane<2;pane++){let body=0,cloth=0,visible=0,left=W,right=-1,bottom=H,top=-1;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=4*(y*2*W+pane*W+x);body+=occupied(bodies,i);cloth+=occupied(sheets,i);visible+=apart(full,i,bodies,i);if(occupied(full,i)){left=Math.min(left,x);right=Math.max(right,x);bottom=Math.min(bottom,y);top=Math.max(top,y);}if(pane===0)different+=apart(full,i,full,i+4*W);}panes.push({body,cloth,visible,left,right,bottom,top});}
+    const outline=state.view==='side'?makeOverlay(bodies,sheets):null;return {frame:state.frame,view:state.view,panes,different,outline,pixelsPerMetre:state.pixelsPerMetre};}
+  function show(frame,verify=false){if(!Number.isInteger(frame)||frame<0||frame>=meta.frames)throw Error('Invalid computed frame');state.frame=frame;render('full',verify);state.draws++;el('time').value=String(frame);el('clock').textContent=(frame/10).toFixed(1)+' s';if(state.view==='side')probe();return {frame:state.frame,view:state.view,draws:state.draws,verifiedBuffers:state.verifiedBuffers};}
+  function stop(){state.playing=false;el('play').textContent=state.frame===50?'Replay':'Play';}
+  function play(){if(state.playing){stop();return;}if(state.frame===50)show(0);state.playing=true;el('play').textContent='Pause';const at=state.frame,start=performance.now();requestAnimationFrame(function step(now){if(!state.playing)return;const t=Math.min(50,at+Math.max(0,Math.floor((now-start)*.01)));if(t!==state.frame)show(t);if(t===50)stop();else requestAnimationFrame(step);});}
+  function changeView(v){stop();state.view=v;el('angle').setAttribute('aria-pressed',String(v==='angle'));el('side').setAttribute('aria-pressed',String(v==='side'));el('overlay-wrap').hidden=v!=='side';show(state.frame);}
+  el('play').onclick=play;el('time').oninput=()=>{stop();show(Number(el('time').value));};el('angle').onclick=()=>changeView('angle');el('side').onclick=()=>changeView('side');
+  el('scale').textContent=`Orthographic · ${state.pixelsPerMetre.toFixed(1)} canvas pixels/metre · same scale in both panes and the side overlay.`;
+  Object.assign(state,{show,probe,changeView,play,stop});show(0);state.ready=true;
+}
+start().catch(error=>{state.error=String(error);el('error').textContent=state.error;});
+</script></body></html>

@@ -226,3 +226,42 @@ These measurements establish a physical response of one procedural rectangular
 swatch to the modest fixed-pose V15 mesh growth. They carry no garment fit or
 visual assessment. The prior outfit red result and full-motion/shoulder red
 results remain unchanged. Native Mac and visual playback were not run.
+
+## Offline diagnostic player gate (frozen before hosted execution)
+
+The accepted numeric run kept no frame payload. Replay its exact source in
+memory from the same pins and require all 46 retained numerical receipts
+(excluding only the job's source head and elapsed settle time) to equal the
+accepted run, including its matched six-second failure, late windows,
+eight-second quiet fork, growth/hold decisions and endpoint hashes. No
+changes to `settle-trace.cjs`, `swatch.cjs`, geometry loader, materials or
+solver. The only additional seams capture actual common-fork and sampled
+moving/static states at 0, 12, …, 600 continuation steps (51 frames, 10 Hz).
+The static body is verified unchanged in every captured frame and stored once.
+Report new aggregate double-precision capture and float32 display hashes;
+the original hosted receipt authenticated the quiet state, endpoints and
+numerical outcomes, but did not retain hashes of every individual frame.
+
+Round each captured coordinate once to Float32 for WebGL. Audit the exact
+display values for body and nonincident cloth self crossings, clearance,
+stretch and fixed support, plus closed-body inside checks at common start,
+growth end and hold end. No time interpolation or geometric smoothing. Use
+the actual full body and rectangle indices and verify their display-buffer
+readback and every displayed frame's position-buffer readback. The page uses
+flat triangle shading, a common orthographic camera with fixed bounds and
+scale, simultaneous moving/still panes, and a side silhouette overlay at the
+same scale. The overlay separately shows the body and swatch silhouettes
+without occlusion, and does not enlarge differences. Time selects whole
+computed frames; slow playback may skip frames. The Details retain both
+previous failures and the swatch-only scope. No force or fit inference.
+
+The standard preinstalled hosted Chrome opens a file assembled in RAM with
+the network disabled, using the earlier S1008 approach. Verify payload
+hashes, initial pane equality, actual final body/cloth pixels, independent
+side-mask differences, physical framing and real-time playback. Retain only
+numerical text. No frame/pixel assets, artifacts, caches, external requests
+or package installs. Delete the RAM page/profile after checking. A later Mac
+viewing slot would need the same exact source and pins, freshly regenerated
+in memory with the same receipt and display guards. Hosted numerical and
+pixel evidence cannot establish cross-host identity or personal visual
+acceptance before that slot is authorized.
