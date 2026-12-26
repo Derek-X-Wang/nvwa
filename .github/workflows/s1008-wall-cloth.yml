@@ -1,0 +1,54 @@
+name: S1008 wall bodies against one hanging swatch
+on:
+  push:
+    branches: [brain/nvwa-s1008-wall-cloth]
+    paths:
+      - 'experiments/97-s1008-wall-cloth/*.cjs'
+      - '.github/workflows/s1008-wall-cloth.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  numeric:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1008-wall-cloth' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+          sparse-checkout: experiments/97-s1008-wall-cloth
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 4bbd5769fa4b6223fe72588575b2453b1732f18b
+          path: wall
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+            experiments/94-s992-graded-growth
+            experiments/96-s1008-wall-round
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 49cb68572cadce25e15f17f3c31306a0f33c85d4
+          path: cloth
+          persist-credentials: false
+          sparse-checkout: experiments/s939-cloth-touch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6ea5ba96c9600b7af8ddc610040915a1d09c6411
+          path: audit
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/s939-cloth-touch
+            experiments/s955-doll
+      - name: Drive one swatch with the recorded wall bodies, with static and no-collider controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          for f in source/experiments/97-s1008-wall-cloth/*.cjs; do node --check "$f"; done
+          node source/experiments/97-s1008-wall-cloth/check.cjs wall cloth audit

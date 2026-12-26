@@ -1,0 +1,73 @@
+# S1008 wall bodies against one hanging swatch
+
+A small interface proof: can the verified wall-body surfaces act as moving
+collision geometry for the existing cloth step? It is not a garment, a fit
+result or a release. The shoulder garment stays FIT FAIL / HOLD. No wall
+shape, growth, shear or cloth material value is tuned here.
+
+## Fixed inputs
+
+| Part | Commit | Use |
+| --- | --- | --- |
+| Wall bodies, balanced growth, upper shear 7 | `4bbd5769fa4b6223fe72588575b2453b1732f18b`, [run 51988109033](https://github.com/Derek-X-Wang/nvwa/actions/runs/51988109033), report `bad7a36c532647d7892a1be485002d680263ab15` | Replayed with all its own gates, compared with the recorded values, surfaces recorded |
+| Hanging square cloth, Cotton preset | `49cb68572cadce25e15f17f3c31306a0f33c85d4` | `Cloth.step()` unmodified |
+| Triangle pair and self audit | `6ea5ba96c9600b7af8ddc610040915a1d09c6411` | Independent crossing check, unmodified |
+
+The wall input is numerically accepted only; its kink and flattening are
+partial. The older `5093c044706b912992eeed5566264223441fa540` is a fallback
+for an exact schema blocker only.
+
+## Interface
+
+- Every surface point of both bodies is added to the cloth arrays with zero
+  inverse mass, and every body face to the cloth face list. The cloth's own
+  triangle contact (clearance .009) then handles cloth against body.
+- The existing `traceStep` hook sets the next body position after prediction,
+  so contact sees both the old and the new body position. The same hook keeps
+  cloth points at least .009 in front of the wall.
+- Bodies run at 1/60 s, cloth at 1/120 s. The halfway body position is linear.
+- Bodies drive cloth only. The bodies are solved first and recorded. After
+  every cloth step each body point must still be exactly its recorded value.
+- There is no friction, tether, spring or attachment between cloth and body.
+
+## Support
+
+The only support is the fixture's existing fixed top row: 21 points on a
+straight line at height 1.95, .10 in front of the wall, above the raised upper
+body. The hem and both sides are free. The flat 2.4 square starts unstrained,
+tilted 30 degrees away from the wall, clear of both bodies. It then falls onto
+the still bodies for 6 s before they move.
+
+## Arms
+
+`moving`: recorded 5 s growth to 3x, 3 s hold, 5 s release, 6 s settle.
+`static`: the same bodies stay at their first frame. `off`: the bodies move
+but have no contact with the cloth. All else is equal, and `moving` and
+`static` must be bit-identical when the bodies start to move.
+
+At the end of the hold, a copy of the cloth has the bodies moved far away. It
+must then match a copy with no colliders bit for bit and fall toward the wall.
+
+## Gates, in order, fixed before the first run
+
+1. complete: all 3001 cloth states of each arm are finite and checked.
+2. oneWay: the recorded body frames are unchanged.
+3. matchedStart: clear start, identical state in both contact arms.
+4. actualContact: in every state of the last .5 s of the hold, cloth is within
+   .012 of both the upper and the lower body, and the contact push is outward.
+5. bodyCrossing, wallCrossing, selfCrossing: zero crossing pairs, zero cloth
+   points inside a body and nothing behind the wall, in both contact arms.
+6. noColliderControl: without contact, the cloth does cross both bodies.
+7. noAdhesion: the detached copy above.
+8. stretch: every edge at most 1.35 times rest (existing garment limit).
+9. response: at hold end the largest move from `static` is at least .10 and
+   the hem moves out by at least .05.
+10. hold: over the last .5 s, largest drift .01, mean speed under .16 and
+    center drift under .05 (the last two are existing limits).
+11. return: at the end, every point is within .05 of `static`.
+
+Checks are at the end of each cloth step. They do not prove anything between
+steps or how it looks to a person. The job is text only on a free standard
+hosted runner; no asset, image or artifact is made. Nothing was run on the Mac.
+The requested kb skill was not at the known paths, so the task went ahead
+without it, as allowed.
