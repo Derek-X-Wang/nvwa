@@ -241,7 +241,17 @@ test('finite-cylinder continuous mesh and opaque depth ordering witness', t=>{
 
 test('hanging center down-right release witness through one second',t=>{
   const report=pull('flat');
-  t.diagnostic(JSON.stringify({hanging:report}));
+  const idle=new Cloth();
+  for(let i=0;i<240;i++){
+    idle.step();
+    const sample=report.samples.find(s=>s.tick===idle.tick);
+    if(sample) sample.tailDistanceFromIdle=length(sub(sample.tail,point(idle.positions,index(GRID-1,0))));
+  }
+  const peakCrossings=Math.max(...report.samples.map(s=>s.crossings));
+  t.diagnostic(JSON.stringify({hanging:report,peakSampleCrossings:peakCrossings}));
+  assert.ok(peakCrossings<=10, 'reduce baseline 29 transverse triangle crossings during pull/release');
+  assert.ok(report.samples.filter(s=>s.tick>=150).every(s=>s.crossings===0));
+  assert.ok(report.samples.at(-1).tailTravel>0.5, 'free tail must actually move after release');
   assert.equal(report.samples.at(-1).grabs,0);
   assert.equal(report.samples.at(-1).releaseContacts,0);
   assert.equal(report.samples.at(-1).freeMass,1);

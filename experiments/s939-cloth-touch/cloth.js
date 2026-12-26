@@ -117,6 +117,101 @@
     }
   }
 
+  const SELF_SKIN = 0.018;
+
+  // Near-field vertex/face constraints for the hanging sheet. The previous
+  // material side is retained through a crossing; no release/reset changes
+  // topology or silently pins a free corner.
+  function projectSelfContact(p, previous, mass, vertex, face) {
+    const a = face[0] * 3, b = face[1] * 3, c = face[2] * 3, v = vertex * 3;
+    const ex = p[b] - p[a], ey = p[b + 1] - p[a + 1], ez = p[b + 2] - p[a + 2];
+    const fx = p[c] - p[a], fy = p[c + 1] - p[a + 1], fz = p[c + 2] - p[a + 2];
+    let nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx;
+    const normal = Math.hypot(nx, ny, nz);
+    if (normal < 1e-10) return;
+    nx /= normal; ny /= normal; nz /= normal;
+    const vx = p[v] - p[a], vy = p[v + 1] - p[a + 1], vz = p[v + 2] - p[a + 2];
+    const signed = vx * nx + vy * ny + vz * nz;
+    const ee = ex * ex + ey * ey + ez * ez, ef = ex * fx + ey * fy + ez * fz;
+    const ff = fx * fx + fy * fy + fz * fz;
+    const ev = ex * vx + ey * vy + ez * vz, fv = fx * vx + fy * vy + fz * vz;
+    const denom = ee * ff - ef * ef;
+    if (denom < 1e-16) return;
+    const wb = (ff * ev - ef * fv) / denom, wc = (ee * fv - ef * ev) / denom;
+    const wa = 1 - wb - wc;
+    if (wa < 0 || wb < 0 || wc < 0) return;
+
+    const pe = [previous[b] - previous[a], previous[b + 1] - previous[a + 1], previous[b + 2] - previous[a + 2]];
+    const pf = [previous[c] - previous[a], previous[c + 1] - previous[a + 1], previous[c + 2] - previous[a + 2]];
+    const pn = [pe[1] * pf[2] - pe[2] * pf[1], pe[2] * pf[0] - pe[0] * pf[2], pe[0] * pf[1] - pe[1] * pf[0]];
+    const before = pn[0] * (previous[v] - previous[a]) + pn[1] * (previous[v + 1] - previous[a + 1]) +
+      pn[2] * (previous[v + 2] - previous[a + 2]);
+    const priorLength = Math.hypot(...pn);
+    const oldSigned = priorLength > 1e-10 ? before / priorLength : signed;
+    const side = Math.abs(oldSigned) > 1e-6 ? Math.sign(oldSigned) : Math.sign(signed) || 1;
+    if (side * signed >= SELF_SKIN) return;
+    // A plane is infinite, a triangle is not. Reject old remote plane-side
+    // changes that could not have swept through this local face in one tick.
+    if (side * signed < -SELF_SKIN) {
+      const motion = i => Math.hypot(p[i] - previous[i], p[i + 1] - previous[i + 1], p[i + 2] - previous[i + 2]);
+      if (Math.abs(signed - oldSigned) > motion(v) + Math.max(motion(a), motion(b), motion(c)) + SELF_SKIN) return;
+    }
+    const weights = [wa, wb, wc];
+    let w = mass[vertex];
+    for (let i = 0; i < 3; i++) w += mass[face[i]] * weights[i] ** 2;
+    if (w < 1e-12) return;
+    const correction = side * (SELF_SKIN - side * signed) / w;
+    p[v] += mass[vertex] * correction * nx;
+    p[v + 1] += mass[vertex] * correction * ny;
+    p[v + 2] += mass[vertex] * correction * nz;
+    for (let i = 0; i < 3; i++) {
+      const offset = face[i] * 3;
+      const scale = mass[face[i]] * weights[i] * correction;
+      p[offset] -= scale * nx;
+      p[offset + 1] -= scale * ny;
+      p[offset + 2] -= scale * nz;
+    }
+  }
+
+  function projectSelfContacts(p, previous, mass, faces, neighbors) {
+    // Local broad phase, rebuilt for the current positions. A swept face box
+    // includes its previous position so a moving face can meet a nearby vertex.
+    const cellSize = 2 * SPACING;
+    const bins = new Map();
+    const cell = value => Math.floor(value / cellSize);
+    const key = (x, y, z) => (x + 128) * 65536 + (y + 128) * 256 + z + 128;
+    for (let v = 0; v < mass.length; v++) {
+      const i = v * 3;
+      const id = key(cell(p[i]), cell(p[i + 1]), cell(p[i + 2]));
+      if (!bins.has(id)) bins.set(id, []);
+      bins.get(id).push(v);
+    }
+    for (const face of faces) {
+      const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+      for (const v of face) for (let k = 0; k < 3; k++) {
+        const i = 3 * v + k;
+        min[k] = Math.min(min[k], p[i], previous[i]);
+        max[k] = Math.max(max[k], p[i], previous[i]);
+      }
+      for (let x = cell(min[0] - SELF_SKIN); x <= cell(max[0] + SELF_SKIN); x++) {
+        for (let y = cell(min[1] - SELF_SKIN); y <= cell(max[1] + SELF_SKIN); y++) {
+          for (let z = cell(min[2] - SELF_SKIN); z <= cell(max[2] + SELF_SKIN); z++) {
+            const vertices = bins.get(key(x, y, z));
+            if (!vertices) continue;
+            for (const v of vertices) {
+              if (face.some(a => a === v || neighbors[v].has(a))) continue;
+              const i = 3 * v;
+              if (p[i] < min[0] - SELF_SKIN || p[i] > max[0] + SELF_SKIN ||
+                  p[i + 1] < min[1] - SELF_SKIN || p[i + 1] > max[1] + SELF_SKIN ||
+                  p[i + 2] < min[2] - SELF_SKIN || p[i + 2] > max[2] + SELF_SKIN) continue;
+              projectSelfContact(p, previous, mass, v, face);
+            }
+          }
+        }
+      }
+    }
+  }
+
   // One distance constraint update, with accumulated multiplier within a tick.
   // Zero inverse mass means a fixed anchor or a kinematic pinch.
   function projectDistance(p, inverseMass, edge, alpha) {
@@ -222,6 +317,11 @@
             else this.edges.set(key, { a, b, rest: distance(this.rest, a, b), lambda: 0, faces: 1 });
           }
         }
+      }
+      this.neighbors = Array.from({ length: this.baseMass.length }, () => new Set());
+      for (const edge of this.edges.values()) {
+        this.neighbors[edge.a].add(edge.b);
+        this.neighbors[edge.b].add(edge.a);
       }
       // A weak two-edge bending proxy. It can only follow live triangle edges,
       // so a removed connection is never reintroduced by a bending link.
@@ -339,6 +439,8 @@
           for (let v = 0; v < this.inverseMass.length; v++) {
             if (this.inverseMass[v]) projectCylinder(p, 3 * v);
           }
+        } else if (iteration >= ITERATIONS - 2) {
+          projectSelfContacts(p, this.previous, this.inverseMass, this.faces, this.neighbors);
         }
       }
       this.maxStep = 0;
