@@ -24,8 +24,12 @@ function sample(doll, view, element, origin) {
     foldover: view.metrics.adjacentFoldover(doll, element)};
 }
 
-function clock(tick, phase) {
-  return {phase: phase.name, tick, phaseTick: tick - phase.start, seconds: tick * DT};
+function clock(tick, phase, provider) {
+  const input=provider.at(tick);
+  return {phase: phase.name, tick, phaseTick: tick - phase.start, seconds: tick * DT,
+    growthPercent:input.growthPercent, openingDegrees:input.openingDegrees,
+    yawDegrees:input.pose.yaw*180/Math.PI, armDegrees:input.pose.arm*180/Math.PI,
+    leftArmDegrees:(input.pose.leftArm??32*Math.PI/180)*180/Math.PI};
 }
 
 function retention(frame) {
@@ -35,7 +39,7 @@ function retention(frame) {
 // All finite phases run forward. Keep the first failure of each class even
 // when another class fails earlier. Sampled crossings are not continuous CCD.
 function runPhase(doll, phase, context) {
-  const {view, provider, advance, targetAt, original, origin, element, measureBody} = context;
+  const {view, provider, advance, targetAt, original, origin, element, measureBody, gradeAt} = context;
   assert.equal(doll.tick, phase.start);
   assert.ok(Number.isInteger(phase.end) && phase.end > phase.start);
   const startTargets = targets(doll);
@@ -51,16 +55,18 @@ function runPhase(doll, phase, context) {
   let maximumBodyRadiusStep = 0;
   const checkPath = (before, after, kind) => {
     const path = view.metrics.pathAudit(doll, before, after, element);
-    const record = {...clock(doll.tick, phase), interval: kind, ...path.minimum};
+    const record = {...clock(doll.tick, phase, provider), interval: kind, ...path.minimum};
     if (!minArea || record.ratio < minArea.ratio) minArea = record;
     if (path.rankLoss) first.rankLoss ??= {...record, count: path.rankLoss};
   };
   const takeSample = () => {
     const value = sample(doll, view, element, origin);
     const {frame, shoulders, foldover} = value;
-    const stamp = clock(doll.tick, phase);
+    const stamp = clock(doll.tick, phase, provider);
     const hit = crossing(frame);
-    if (hit) first.crossing ??= {...stamp, ...hit};
+    if (hit) first.crossing ??= {...stamp,
+      previousSample:frames.length?clock(frames.at(-1).frame.tick,phase,provider):null,
+      ...hit};
     if (foldover.count) first.foldover ??= {...stamp, ...foldover};
     if (shoulders.some(side => !side.pass)) first.shoulder ??= {...stamp, shoulders};
     if (!retention(frame)) first.retention ??= {...stamp, neck: frame.neck, hem: frame.hem};
@@ -71,7 +77,7 @@ function runPhase(doll, phase, context) {
   const checkStretch = () => {
     const ratio = view.sleeve.ratio(doll);
     maxEdgeRatio = Math.max(maxEdgeRatio, ratio);
-    if (ratio > 1.35) first.stretch ??= {...clock(doll.tick, phase), ratio};
+    if (ratio > 1.35) first.stretch ??= {...clock(doll.tick, phase, provider), ratio};
   };
 
   takeSample();
@@ -94,7 +100,7 @@ function runPhase(doll, phase, context) {
     advance(doll, input, nextTargets);
     assert.equal(doll.tick, tick);
     if (![doll.positions, doll.previous, doll.velocity].every(a => a.every(Number.isFinite))) {
-      first.nonfinite = clock(tick, phase);
+      first.nonfinite = clock(tick, phase, provider);
       break;
     }
     checkPath(doll.previous, doll.positions, 'consecutive solver ticks');
@@ -132,6 +138,15 @@ function runPhase(doll, phase, context) {
     bodyInputStart: startInput.bodySpec, bodyInputEnd: provider.at(doll.tick).bodySpec,
     bodyMeasuresStart: measureBody(startInput.bodySpec), bodyMeasuresEnd: measureBody(provider.at(doll.tick).bodySpec),
     targetChange, maximumTargetStep, maximumBodyCenterStep, maximumBodyRadiusStep,
+    garmentGradeStart:gradeAt(startInput).report, garmentGradeEnd:gradeAt(provider.at(doll.tick)).report,
+    marks:frames.filter((value,i)=>i===0||i===frames.length-1||value.frame.tick%60===0).map(value=>({
+      ...clock(value.frame.tick,phase,provider),edgeRatio:value.frame.maxRatio,
+      bodyCrossings:Object.fromEntries(Object.entries(value.frame.solid).map(([k,v])=>[k,v.crossings])),
+      self:[value.frame.self.transverse,value.frame.self.coplanar,value.frame.self.boundary]})),
+    liftAdvisory:phase.name==='raise'?{leftPeak:Math.max(...frames.map(f=>Math.hypot(...f.frame.sides[0].center.map((v,i)=>v-frames[0].frame.sides[0].center[i])))),
+      rightPeak:Math.max(...frames.map(f=>Math.hypot(...f.frame.sides[1].center.map((v,i)=>v-frames[0].frame.sides[1].center[i])))),
+      peakTilt:Math.max(...frames.map(f=>Math.abs(f.frame.tiltY-frames[0].frame.tiltY))),
+      rightTravelAdvisory:.12,tiltAdvisory:.08}:null,
     start: mark(frames[0]), end: mark(last),
     worstShoulder: [-1, 1].map((_, i) => frames.reduce((worst, value) =>
       value.shoulders[i].margin < worst.margin ? {...value.shoulders[i], tick: value.frame.tick} : worst,
@@ -139,68 +154,70 @@ function runPhase(doll, phase, context) {
   return {report, last};
 }
 
-// A policy is deliberately absent until joint direction. Its callbacks see
-// only the tick and immutable original paper/targets, never the live cloth.
-function runExperiment(pinned, policy, emit) {
-  assert.ok(policy.brief && typeof policy.brief === 'string');
-  const doll = policy.makeDoll(pinned);
-  assert.equal(doll.tick, 0);
-  const original = immutable(paper(doll));
-  const initialTargets = immutable(targets(doll));
-  const advance = integration(pinned);
-  const settleProvider = policy.settle.provider;
-  const settleView = pinned.view(settleProvider);
-  const element = settleView.metrics.elementData(doll);
-  assert.deepEqual(doll.parts, settleProvider.at(0).parts);
-  const settled = runPhase(doll, policy.settle.phase, {view: settleView, provider: settleProvider,
-    advance, targetAt: () => initialTargets, original, element, origin: null, measureBody: pinned.grade.measureBody});
-  emit({case: 'shared-settle', ...settled.report});
-  if (!settled.report.geometryPass || !settled.report.settled) return {complete: false, blocker: 'shared settlement failed'};
-  const origin = settled.last;
-  const settledTick = doll.tick;
-  const conditions = policy.cases({paper: original, targets: initialTargets, settledTick});
-  assert.deepEqual(conditions.map(condition => condition.name).sort(), ['frozen', 'growth']);
-  const growth = conditions.find(condition => condition.name === 'growth');
-  const frozen = conditions.find(condition => condition.name === 'frozen');
-  assert.deepEqual(frozen.phases, growth.phases, 'matched phase clocks required');
-  const lastTick = growth.phases.at(-1).end;
-  assert.ok(Number.isInteger(lastTick) && lastTick > settledTick);
-  for (let tick = settledTick; tick <= lastTick; tick++) {
-    assert.deepEqual(frozen.provider.at(tick).pose, growth.provider.at(tick).pose, 'pose mismatch');
-    assert.deepEqual(frozen.provider.at(tick).bodySpec, settleProvider.at(settledTick).bodySpec, 'frozen body changed');
-    assert.deepEqual(frozen.targetAt(tick), initialTargets, 'frozen targets changed');
-  }
-  const cases = [];
-  for (const condition of conditions) {
-    const live = forkSettled(doll);
-    const {name, provider, phases} = condition;
-    const view = pinned.view(provider);
-    const targetAt = tick => {
-      const value = condition.targetAt(tick);
-      if (name === 'frozen') assert.deepEqual(value, initialTargets);
-      return value;
-    };
-    assert.deepEqual(provider.at(settledTick).parts, live.parts);
-    assert.deepEqual(targetAt(settledTick), targets(live));
-    const reports = [];
-    const startInput = provider.at(settledTick);
-    const startTargets = targets(live);
-    for (const phase of phases) {
-      const result = runPhase(live, phase, {view, provider, advance, targetAt, original, element, origin, measureBody: pinned.grade.measureBody});
-      reports.push(result.report);
-      emit({case: name, ...result.report});
-      if (!result.report.complete) break;
+// Exact unmodified pinned no-growth source control. Carry the complete
+// actual tick-300 state into the new trajectory only after verification.
+function runExperiment(pinned, policy, emit, verifyRenderer) {
+  const control=pinned.stage2.runCut('reference',pinned.stage2.makeDoll('reference'));
+  let entry,settledDoll,origin,settledReport;
+  do {
+    entry=control.next();
+    if(entry.done)break;
+    const event=entry.value;
+    if(event.kind==='sample'&&event.frame.tick===300) {
+      settledDoll=forkSettled(event.state.doll);
+      origin={frame:event.frame,local:event.frame.local};
     }
-    const complete = reports.length === phases.length && reports.every(report => report.complete);
-    const exactTargetReturn = complete &&
-      isDeepStrictEqual(provider.at(live.tick).pose, startInput.pose) &&
-      isDeepStrictEqual(provider.at(live.tick).parts, startInput.parts) &&
-      isDeepStrictEqual(targets(live), startTargets);
-    cases.push({name, complete, endTick: live.tick, geometryPass: complete && reports.every(r => r.geometryPass),
-      fitPass: complete && reports.every(r => r.fitPass), exactTargetReturn,
-      phases: reports.map(({phase, first, geometryPass, fitPass, recovery}) => ({phase, first, geometryPass, fitPass, recovery}))});
+    if(event.kind==='phase') {
+      emit({case:'frozen-exact',...event.stage});
+      if(event.stage.phase===1)settledReport=event.stage;
+    }
+  } while(!entry.done);
+  pinned.stage2.verifyReference(entry.value);
+  emit({case:'frozen-exact',historicalReferenceReproduced:true,summary:entry.value});
+  assert.ok(settledDoll&&origin&&settledReport?.physicallySafe&&settledReport?.settled);
+  assert.equal(settledDoll.tick,300);
+  const original=immutable(paper(settledDoll)), initialTargets=immutable(targets(settledDoll));
+  const advance=integration(pinned);
+  const prepared=policy.build(pinned,settledDoll);
+  const element=pinned.view(prepared.plain).metrics.elementData(settledDoll);
+  assert.deepEqual(settledDoll.parts,prepared.plain.at(300).parts);
+  assert.deepEqual(prepared.grade.at(prepared.plain.at(300)).targets,initialTargets);
+  emit({case:'selected-partial',selection:policy.PREFLIGHT,refinedClearance:prepared.clearance});
+  verifyRenderer(prepared.plain,settledDoll,[300,480.5,660,840,1020.5,1200,1380]);
+  verifyRenderer(prepared.motion,settledDoll,[840,1080.5,1200,1440,1620,1860.5,2040,2280,2400,2580.5,2760,2940]);
+  const run=(doll,name,provider,phases)=>{
+    const reports=[];
+    const view=pinned.view(provider),gradeAt=input=>prepared.grade.at(input);
+    for(const phase of phases) {
+      const result=runPhase(doll,phase,{view,provider,advance,
+        targetAt:tick=>gradeAt(provider.at(tick)).targets,original,origin,element,
+        measureBody:pinned.grade.measureBody,gradeAt});
+      reports.push(result.report);emit({case:name,...result.report});
+      if(!result.report.complete)break;
+    }
+    return reports;
+  };
+  const growth=run(settledDoll,'growth',prepared.plain,prepared.growthPhases);
+  const cases=[{name:'frozen-exact',complete:true,endTick:entry.value.endTick,
+    geometryPass:entry.value.physicallySafe,fitPass:entry.value.showPass,exactTargetReturn:null,
+    historical:entry.value}];
+  const grownSafe=growth.length===prepared.growthPhases.length&&growth.every(r=>r.geometryPass)&&growth.at(-1).settled;
+  cases.push({name:'growth',complete:growth.length===prepared.growthPhases.length&&growth.every(r=>r.complete),
+    endTick:settledDoll.tick,geometryPass:growth.every(r=>r.geometryPass),fitPass:growth.every(r=>r.fitPass),
+    exactTargetReturn:null,phases:growth.map(({phase,first,geometryPass,fitPass,settled})=>({phase,first,geometryPass,fitPass,settled}))});
+  if(!grownSafe)return {complete:false,blocker:'partial growth did not reach geometrically safe settled state; no shrink or gesture admitted',cases};
+  for(const [name,provider,phases] of [['shrink',prepared.plain,prepared.plainPhases],['gesture-shrink',prepared.motion,prepared.motionPhases]]) {
+    const live=forkSettled(settledDoll);
+    assert.deepEqual(live.parts,provider.at(live.tick).parts);
+    assert.deepEqual(targets(live),prepared.grade.at(provider.at(live.tick)).targets);
+    const reports=run(live,name,provider,phases);
+    const complete=reports.length===phases.length&&reports.every(r=>r.complete);
+    const exactTargetReturn=complete&&isDeepStrictEqual(provider.at(live.tick).parts,provider.at(300).parts)&&
+      isDeepStrictEqual(targets(live),initialTargets);
+    cases.push({name,complete,endTick:live.tick,geometryPass:complete&&reports.every(r=>r.geometryPass),
+      fitPass:complete&&reports.every(r=>r.fitPass),exactTargetReturn,
+      phases:reports.map(({phase,first,geometryPass,fitPass,recovery})=>({phase,first,geometryPass,fitPass,recovery}))});
   }
-  return {complete: cases.length > 0 && cases.every(c => c.complete), settledTick, cases};
+  return {complete:cases.every(c=>c.complete),selected:policy.PREFLIGHT,fullThirtyPhysicallyTested:false,cases};
 }
-
 module.exports = {SAMPLE, DT, crossing, runPhase, runExperiment};

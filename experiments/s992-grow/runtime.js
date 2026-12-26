@@ -42,7 +42,11 @@ function loadPinned(root) {
       bodyAt: tick => provider.at(tick).parts};
     const audit = bind('s955-doll/audit.js', {'./doll.js': shared});
     const sleeve = bind('s974-sleeve/trial.js', {
-      '../s955-doll/doll.js': shared, '../s955-doll/audit.js': audit});
+      '../s955-doll/doll.js': shared, '../s955-doll/audit.js': audit}, source => {
+      const seam = 'angle=sign===1?f.pose.arm:32*Math.PI/180';
+      assert.equal(source.split(seam).length, 2);
+      return source.replace(seam, 'angle=sign===1?f.pose.arm:(f.pose.leftArm??32*Math.PI/180)');
+    });
     const metrics = bind('s987-rib-neck/metrics.js', {
       '../s955-doll/doll.js': shared, '../s955-doll/audit.js': audit});
     return {api: shared, audit, sleeve, metrics};

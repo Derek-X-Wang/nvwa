@@ -86,12 +86,25 @@ assert.equal(requests.length, 9);
 console.log('ADAPTER_CONTRACT '+JSON.stringify({historicalPoseTicks: requests.map(r => r.tick),
   materialVertices: garment.mass.length, edges: garment.edges.length, bends: garment.bends.length}));
 
-// Joint policy is intentionally absent in source prep. This check fails
-// closed before a single physics tick until the separate brief is integrated.
+// Joint direction and exact preliminary receipt are required before physics.
 const policyFile = path.join(__dirname, 'joint-policy.js');
 assert.ok(fs.existsSync(policyFile), 'HOLD: joint Astra/Fable policy pending; no physics run admitted');
 const policy = require(policyFile);
-const report = runExperiment(pinned, policy, record => console.log('PHASE '+JSON.stringify(record)));
+function verifyRenderer(provider, garment, ticks) {
+  const view=pinned.view(provider), requests=[];
+  const api={...view.api,bodyAt(tick) {const parts=view.api.bodyAt(tick);requests.push({tick,parts});return parts;}};
+  const ctx={DollCloth:api,window:{devicePixelRatio:1}};
+  vm.createContext(ctx);vm.runInContext(pinned.rendererSource(),ctx);
+  const draw=ctx.SleeveRenderer(canvas,false,garment.bodySpec,true,true);
+  for(const tick of ticks) {
+    draw(tick,Array.from(garment.positions),garment);
+    assert.equal(requests.at(-1).tick,tick);
+    assert.equal(requests.at(-1).parts,provider.at(tick).parts);
+  }
+  assert.equal(requests.length,ticks.length);
+  console.log('JOINT_SHARED_POSE '+JSON.stringify(ticks.map(tick=>({tick,pose:provider.at(tick).pose,growthPercent:provider.at(tick).growthPercent}))));
+}
+const report = runExperiment(pinned, policy, record => console.log('PHASE '+JSON.stringify(record)), verifyRenderer);
 console.log('RESULT '+JSON.stringify(report));
 if (process.env.GITHUB_STEP_SUMMARY) {
   const lines = ['# S992③ live size-change experiment', '', `Source: ${process.env.GITHUB_SHA}`,
@@ -105,4 +118,4 @@ if (process.env.GITHUB_STEP_SUMMARY) {
   lines.push('', 'First sampled crossings, phase clocks, rank loss, and fit witnesses are in the numeric logs.');
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n')+'\n');
 }
-if (!report.complete || report.cases.some(c => !c.geometryPass || !c.fitPass || !c.exactTargetReturn)) process.exitCode = 1;
+if (!report.complete || report.cases.some(c => c.name !== 'frozen-exact' && (!c.geometryPass || !c.fitPass || c.exactTargetReturn === false))) process.exitCode = 1;

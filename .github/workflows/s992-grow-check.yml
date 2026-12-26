@@ -33,5 +33,5 @@ jobs:
       - name: Verify source syntax
         run: |
           for file in source/experiments/s992-grow/*.js; do node --check "$file"; done
-      - name: Verify clean sources and run body-only anatomy preflight
-        run: node source/experiments/s992-grow/check.js "$GITHUB_WORKSPACE/pinned" --preflight
+      - name: Verify clean sources and run joint numeric experiment
+        run: node source/experiments/s992-grow/check.js "$GITHUB_WORKSPACE/pinned"
