@@ -11,6 +11,8 @@
   const ctx = canvas.getContext('2d');
   const mode = $('mode');
   const slider = $('elasticity');
+  const material = $('material');
+  const materialStretch = { stretch: 45, cotton: 45 };
   const tear = $('tear');
   const replayButton = $('replay');
   const pointerGrabs = new Map();
@@ -36,6 +38,7 @@
 
   function setReplayControls(active) {
     mode.disabled = active;
+    material.disabled = active;
     slider.disabled = active;
     tear.disabled = active;
     replayButton.textContent = active ? 'Stop replay' : 'Play tiny replay';
@@ -63,7 +66,7 @@
       stopReplay();
       releasePointers();
     }
-    cloth = new Cloth({ mode: mode.value, elasticity: Number(slider.value) / 100, tear: tear.checked });
+    cloth = new Cloth({ mode: mode.value, material: material.value, elasticity: Number(slider.value) / 100, tear: tear.checked });
     replayEnd = false;
     last = null;
     accumulator = 0;
@@ -347,8 +350,14 @@
 
   slider.addEventListener('input', () => {
     $('elasticity-value').value = `${slider.value}%`;
+    materialStretch[material.value] = Number(slider.value);
     cloth.setElasticity(Number(slider.value) / 100);
     replayEnd = false;
+  });
+  material.addEventListener('change', () => {
+    slider.value = materialStretch[material.value];
+    $('elasticity-value').value = `${slider.value}%`;
+    reset();
   });
   mode.addEventListener('change', reset);
   tear.addEventListener('change', () => {

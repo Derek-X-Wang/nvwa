@@ -218,9 +218,11 @@
   }
 
   class Cloth {
-    constructor({ mode = 'flat', elasticity = 0.45, tear = false, gravity = 6 } = {}) {
+    constructor({ mode = 'flat', material = 'stretch', elasticity = 0.45, tear = false, gravity = 6 } = {}) {
       if (mode !== 'flat' && mode !== 'cylinder') throw new Error('invalid cloth mode');
+      if (material !== 'stretch' && material !== 'cotton') throw new Error('invalid cloth material');
       this.mode = mode;
+      this.material = material;
       this.gravity = gravity;
       this.elasticity = clamp(elasticity, 0, 1);
       this.tearEnabled = tear;
@@ -322,7 +324,7 @@
           Array.from(this.grabs.values()).some(grab => grab.vertex === vertex)) return false;
       const at = point(this.positions, vertex);
       this.releaseContacts.delete(vertex);
-      this.grabs.set(id, { vertex, target: at.slice(), applied: at });
+      this.grabs.set(id, { vertex, target: at.slice(), applied: at, lambda: [0, 0, 0] });
       return true;
     }
 
@@ -363,7 +365,9 @@
       this.previous.set(this.positions);
       const p = this.positions;
       this.inverseMass.set(this.baseMass);
-      for (const grab of this.grabs.values()) this.inverseMass[grab.vertex] = 0;
+      if (this.material === 'stretch') {
+        for (const grab of this.grabs.values()) this.inverseMass[grab.vertex] = 0;
+      }
       for (let v = 0; v < this.inverseMass.length; v++) {
         if (!this.inverseMass[v]) continue;
         const i = 3 * v;
@@ -376,10 +380,12 @@
         const fraction = travel > 0 ? Math.min(1, GRAB_SPEED * DT / travel) : 0;
         for (let k = 0; k < 3; k++) grab.applied[k] += (grab.target[k] - grab.applied[k]) * fraction;
         if (this.mode === 'cylinder') projectCylinder(grab.applied, 0);
-        p.set(grab.applied, grab.vertex * 3);
+        if (this.material === 'stretch') p.set(grab.applied, grab.vertex * 3);
+        grab.lambda.fill(0);
         this.targetLag = Math.max(this.targetLag, delta(grab.applied, grab.target));
       }
-      const stretch = stretchAlpha(this.elasticity);
+      const cotton = this.material === 'cotton';
+      const stretch = cotton ? 0.002 + 0.035 * this.elasticity ** 2 : stretchAlpha(this.elasticity);
       for (const e of this.edges.values()) e.lambda = 0;
       for (const e of this.bends) e.lambda = 0;
       for (const [vertex, contact] of this.releaseContacts) {
@@ -394,6 +400,18 @@
         contact.lambda.fill(0);
       }
       for (let iteration = 0; iteration < ITERATIONS; iteration++) {
+        // Cotton keeps the same speed-limited pointer target, but the grab
+        // is a compliant contact. Excess pull becomes tension and target lag
+        // instead of enforcing a physically unreachable kinematic vertex.
+        if (cotton) for (const grab of this.grabs.values()) {
+          const offset = grab.vertex * 3;
+          const alpha = 2.5;
+          for (let k = 0; k < 3; k++) {
+            const dl = (grab.applied[k] - p[offset + k] - alpha * grab.lambda[k]) / (1 + alpha);
+            grab.lambda[k] += dl;
+            p[offset + k] += dl;
+          }
+        }
         for (const e of this.edges.values()) projectDistance(p, this.inverseMass, e, stretch);
         for (const e of this.bends) projectDistance(p, this.inverseMass, e, 8 + 6 * this.elasticity);
         for (const [vertex, contact] of this.releaseContacts) {

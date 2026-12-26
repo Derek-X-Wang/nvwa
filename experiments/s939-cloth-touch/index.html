@@ -35,7 +35,8 @@
     <p>Drag to grab. Shift-drag or use two touch points to pinch and stretch.</p>
     <div class="controls">
       <label>Setup <select id="mode"><option value="flat">Held square</option><option value="cylinder">Cylinder drape</option></select></label>
-      <label title="Higher values make distance constraints more compliant">Stretch <input id="elasticity" type="range" min="0" max="100" value="45" aria-label="Elastic stretch"><output id="elasticity-value">45%</output></label>
+      <label>Material <select id="material"><option value="stretch">Stretch Fabric · 弹力布</option><option value="cotton">Cotton · 棉布</option></select></label>
+      <label title="Higher values make the selected material more compliant">Stretch <input id="elasticity" type="range" min="0" max="100" value="45" aria-label="Elastic stretch"><output id="elasticity-value">45%</output></label>
       <label title="Optional: one interior cell can be removed after sustained strain"><input id="tear" type="checkbox"> Enable one hole</label>
       <button id="reset" type="button">Reset</button>
       <button id="replay" type="button">Play tiny replay</button>
@@ -50,7 +51,7 @@
       <span>Skipped ticks <strong id="skips">0</strong></span>
     </div>
     <p id="state" role="status" aria-live="polite">Ready.</p>
-    <p class="note">Thinning and bright pulled-edge threads are visual strain cues. A hole requires two actual mesh faces and their shared diagonal to be removed. Input timing is handler-to-canvas submission, excluding display latency.</p>
+    <p class="note">Cotton limits extension and allows the grip to lag under tension. Both materials are qualitative cloth references. Thinning and bright pulled-edge threads are visual strain cues. A hole requires two actual mesh faces and their shared diagonal to be removed. Input timing is handler-to-canvas submission, excluding display latency.</p>
   </main>
   <script src="cloth.js"></script>
   <script src="depth.js"></script>

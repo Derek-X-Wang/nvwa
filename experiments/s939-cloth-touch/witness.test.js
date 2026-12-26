@@ -153,8 +153,8 @@ function selfCrossings(cloth) {
   }
   return count;
 }
-function pull(mode, dx=1.35, dy=-1.35) {
-  const cloth=new Cloth({mode});
+function pull(mode, dx=1.35, dy=-1.35, material='stretch', elasticity=0.45) {
+  const cloth=new Cloth({mode,material,elasticity});
   const camera=projection(mode);
   const grabbed=index((GRID-1)/2, (GRID-1)/2);
   const tail=index(GRID-1,0);
@@ -191,7 +191,11 @@ function pull(mode, dx=1.35, dy=-1.35) {
       const p=point(cloth.positions,tail);
       const sample={tick:cloth.tick,tail:p,tailSpeed:length(point(cloth.velocities,tail)),tailTravel:released?length(sub(p,released)):null,
         grabs:cloth.grabs.size,releaseContacts:cloth.releaseContacts.size,freeMass:cloth.inverseMass[tail],maxStep:cloth.maxStep,
-        maxRatio:cloth.metrics().maxRatio};
+        maxRatio:cloth.metrics().maxRatio,gripError:cloth.gripError,
+        tension:cloth.metrics().meanTension,
+        slackEdges:Array.from(cloth.edges.values()).filter(e=>cloth.edgeRatio(e)<0.98).length,
+        zSpread:Math.max(...Array.from({length:GRID*GRID},(_,v)=>cloth.positions[3*v+2]))-
+          Math.min(...Array.from({length:GRID*GRID},(_,v)=>cloth.positions[3*v+2]))};
       if(mode==='cylinder'){
         sample.solid=geometry;
         if([60,108,120,180,240].includes(cloth.tick)) sample.painter=painterAudit(cloth.faces.map(f=>f.map(v=>point(cloth.positions,v))));
@@ -199,7 +203,7 @@ function pull(mode, dx=1.35, dy=-1.35) {
       samples.push(sample);
     }
   }
-  return {mode,dx,dy,grid:GRID,faces:cloth.faces.length,maxStep,peakRatio,steps:240,stepMs,elapsedMs:performance.now()-started,worstSolid:mode==='cylinder'?worstSolid:null,samples};
+  return {mode,material,elasticity,dx,dy,grid:GRID,faces:cloth.faces.length,maxStep,peakRatio,steps:240,stepMs,elapsedMs:performance.now()-started,worstSolid:mode==='cylinder'?worstSolid:null,samples};
 }
 
 test('finite-cylinder continuous mesh and opaque depth ordering witness', t=>{
@@ -255,4 +259,22 @@ test('hanging center down-right release witness through one second',t=>{
   assert.equal(report.samples.at(-1).grabs,0);
   assert.equal(report.samples.at(-1).releaseContacts,0);
   assert.equal(report.samples.at(-1).freeMass,1);
+});
+
+test('cotton limits extension under the same center grab with real slack and tension',t=>{
+  const stretch=pull('flat');
+  const cotton=pull('flat',1.35,-1.35,'cotton');
+  const firm=pull('flat',1.35,-1.35,'cotton',0);
+  const soft=pull('flat',1.35,-1.35,'cotton',1);
+  const held=report=>report.samples.find(s=>s.tick===120);
+  const summary=report=>({material:report.material,elasticity:report.elasticity,peakRatio:report.peakRatio,
+    faces:report.faces, held:held(report),maxStep:report.maxStep,stepMs:report.stepMs});
+  t.diagnostic(JSON.stringify({materialComparison:[stretch,cotton,firm,soft].map(summary)}));
+  assert.ok(cotton.peakRatio<1.35 && cotton.peakRatio<stretch.peakRatio/2);
+  assert.ok(held(cotton).slackEdges>0 && held(cotton).tension>0.001 && held(cotton).zSpread>0.01);
+  assert.ok(held(soft).tension>held(firm).tension);
+  for(const report of [stretch,cotton,firm,soft]){
+    assert.equal(report.faces,2*(GRID-1)**2);
+    assert.equal(report.samples.at(-1).releaseContacts,0);
+  }
 });
