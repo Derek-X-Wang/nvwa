@@ -36,11 +36,13 @@ function load(file,edits,extra={}) {
 const loadPlayer=root=>load(path.join(root,'experiments/98-s1008-cloth-player/build.cjs'),[
   // With the line end: the same words are also quoted once inside that file.
   ['main().catch(error=>{console.error(error);process.exitCode=1;});\n','module.exports={pack,makePage,auditPage,expected,synthetic,setRoots:roots=>{ROOTS=roots;}};']]);
-// Same browser check; only where Chrome and the temporary folder are.
+// Same browser check and limits; only where Chrome and the temporary folder
+// are, and that Chrome draws through the Mac's own Metal, never in software.
 const loadBrowser=root=>load(path.join(root,'experiments/98-s1008-cloth-player/browser-check.cjs'),[
   ["['/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser']","['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']"],
   ["  assert.equal(fs.statfsSync('/dev/shm').type,0x01021994,'/dev/shm is not in memory');\n",''],
   ["fs.mkdtempSync('/dev/shm/cloth-player-')","fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'cloth-player-'))"],
+  ["'--use-angle=swiftshader',\n    '--enable-unsafe-swiftshader',","'--use-angle=metal',\n    '--disable-software-rasterizer',"],
   ["'--no-first-run',","'--no-first-run','--use-mock-keychain',"]]).browserCheck;
 const proofEdits=hosted=>[
   // Hand over what main() already holds instead of exiting, as the player does.

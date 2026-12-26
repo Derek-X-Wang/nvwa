@@ -21,7 +21,7 @@ points that must each occur exactly once.
 | Wall, cloth, triangle audit | the proof's own pins | none |
 | Player page | `eb7616f` | none; only the source line under Details names the Mac |
 | Frame packing and frame checks | `eb7616f` | none |
-| Browser check | `eb7616f` | Chrome path, temporary folder, no keychain prompt |
+| Browser check | `eb7616f` | Chrome path, temporary folder, no keychain prompt, Metal drawing instead of software drawing; all limits unchanged |
 
 ## Physical acceptance and identity guard
 
@@ -49,6 +49,9 @@ The differences from Ubuntu are printed as information, never as a match.
    only that step may be repaired.
 2. The same commit runs again on a fresh machine through the `-repeat` branch.
    All `MAC` lines must be identical.
+   - Used once. `fb27269`, [run 52007674817](https://github.com/Derek-X-Wang/nvwa/actions/runs/52007674817),
+     stopped at the made-up scene: first drawing 3.85 s in software, limit 3 s.
+     The limit stays; Chrome now draws through Metal. Nothing was computed.
 3. If a gate, a frame check or the repeat fails, stop. No solver edit, no
    tolerance, no export.
 4. Only text stays, in the run logs. The page and browser profile exist in the
