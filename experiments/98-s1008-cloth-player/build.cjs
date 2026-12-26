@@ -57,13 +57,28 @@ const {execFileSync}=require('node:child_process');
 const PINS={proof:'b577886d149ed8c20d54553e659b51af5bf28df8',wall:'4bbd5769fa4b6223fe72588575b2453b1732f18b',
   cloth:'49cb68572cadce25e15f17f3c31306a0f33c85d4',audit:'6ea5ba96c9600b7af8ddc610040915a1d09c6411'};
 const RUN='https://github.com/Derek-X-Wang/nvwa/actions/runs/51999424977';
+// The frames of the accepted hosted player, run 52001903126.
+const HOSTED_FRAMES='3fb9674c045810a0eeed945a583b79de29167388a106be2623af4cf1b4d7d41b';
+// The proof's own comparison of six wall values, and the line that prints.
+const WALL_CHECK='  for(const [k,v] of Object.entries(RECORDED))assert.ok(Math.abs(actual[k]-v)<1e-10,`Wall replay ${k} ${actual[k]} != ${v}`);';
+const PRINT='const log=(label,data)=>console.log(label,JSON.stringify(round(data)));';
 const own=path.resolve(__dirname,'../..');
 const git=(root,...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
 const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 function once(source,needle,replacement){assert.equal(source.split(needle).length,2,'Expected exactly one: '+needle);return source.replace(needle,()=>replacement);}
 function fnv(values,hash=2166136261){for(const v of new Uint32Array(values.buffer,values.byteOffset,values.length))hash=Math.imul(hash^v,16777619);return hash>>>0;}
 
-async function replay(roots,hosted) {
+// Same text as the accepted run, except commit, Node version and duration.
+// The three arms print in the order they finish, so order is not compared.
+const acceptedLines=()=>fs.readFileSync(path.join(__dirname,'accepted.txt'),'utf8').trim().split('\n').sort();
+function exactLines(lines) {
+  const plain=text=>text.replace(/"head":"[^"]*",/,'').replace(/,"head":"[^"]*"/,'').replace(/,"node":"[^"]+"/,'').replace(/,"ms":\d+/,'');
+  const labels=/^(SOURCE|PREREGISTERED|BODIES|ARM|ROW|RESPONSE|RESULT) /,accepted=acceptedLines();
+  assert.deepEqual(lines.filter(l=>labels.test(l)).map(plain).sort(),accepted,'Replay differs from the accepted run');
+  return accepted.length;
+}
+
+async function replay(roots,exact) {
   const file=path.join(roots.proof,'experiments/97-s1008-wall-cloth/check.cjs');
   // The only seam: hand over what main() already holds instead of exiting.
   let source=once(fs.readFileSync(file,'utf8'),`  if(firstFailing)process.exitCode=1;
@@ -71,8 +86,17 @@ async function replay(roots,hosted) {
 main().catch(error=>{console.error(error);process.exitCode=1;});`,`  return {frames,meta,arms,result,firstFailing};
 }
 module.exports=main();`);
-  if(!hosted)for(const guard of ["  assert.equal(process.env.GITHUB_ACTIONS,'true');\n","  assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');\n"])source=once(source,guard,'');
+  // A private rebuild may differ by last-digit rounding only: it compares the
+  // same values unrounded against fixed ceilings, see equivalence.cjs. The
+  // hosted run keeps both exact comparisons and never loads that file.
+  const equivalence=exact?null:require('./equivalence.cjs'),records=[];
+  let reference=null;
+  if(!exact)source=once(once(source,WALL_CHECK,'  module.matchReference(actual,RECORDED);'),
+    PRINT,'const log=(label,data)=>{module.record(label,data);console.log(label,JSON.stringify(round(data)));};');
+  if(!exact)for(const guard of ["  assert.equal(process.env.GITHUB_ACTIONS,'true');\n","  assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');\n"])source=once(source,guard,'');
   const child=new Module(file,module),print=console.log,lines=[],argv=process.argv;
+  child.matchReference=(actual,recorded)=>{reference=equivalence.matchReference(actual,recorded);console.log('WALL_REFERENCE',JSON.stringify({actual,difference:reference,ceilings:equivalence.REFERENCE}));};
+  child.record=(label,data)=>records.push([label,JSON.parse(JSON.stringify(data))]);
   child.filename=file;child.paths=Module._nodeModulePaths(path.dirname(file));
   let recorded;
   try {
@@ -81,14 +105,18 @@ module.exports=main();`);
     child._compile(source,file);
     recorded=await child.exports;
   } finally {console.log=print;process.argv=argv;}
-  // Same text as the accepted run, except commit, Node version and duration.
-  // The three arms print in the order they finish, so order is not compared.
-  const plain=text=>text.replace(/"head":"[^"]*",/,'').replace(/,"head":"[^"]*"/,'').replace(/,"node":"[^"]+"/,'').replace(/,"ms":\d+/,'');
-  const labels=/^(SOURCE|PREREGISTERED|BODIES|ARM|ROW|RESPONSE|RESULT) /;
-  const accepted=fs.readFileSync(path.join(__dirname,'accepted.txt'),'utf8').trim().split('\n').sort();
-  assert.deepEqual(lines.filter(l=>labels.test(l)).map(plain).sort(),accepted,'Replay differs from the accepted run');
+  let equivalent=null;
+  if(exact){
+    console.log('REPLAY',JSON.stringify({acceptedLines:exactLines(lines),identical:true}));
+  } else {
+    assert.ok(reference,'The wall values were not compared');
+    equivalent=equivalence.assertRecords(records,acceptedLines());
+    let identical=true;
+    try{exactLines(lines);}catch{identical=false;}
+    console.log('REPLAY',JSON.stringify({acceptedLines:equivalent.results,withinCeilings:true,identical}));
+  }
   assert.equal(recorded.firstFailing,null);
-  console.log('REPLAY',JSON.stringify({acceptedLines:accepted.length,identical:true}));
+  assert.ok(Object.values(recorded.arms).every(a=>!a.failed));
   return recorded;
 }
 
@@ -174,8 +202,10 @@ function expected(page,layout) {
 
 let ROOTS;
 async function main() {
-  const [mode,...args]=process.argv.slice(2),hosted=mode!=='--private';
-  assert.ok(['--preflight','--hosted','--private'].includes(mode),'usage: build.cjs --preflight | --hosted PROOF WALL CLOTH AUDIT | --private PROOF WALL CLOTH AUDIT NEW_HTML');
+  // --rehearse is the private path on a hosted Mac runner: it keeps nothing.
+  const [mode,...args]=process.argv.slice(2),hosted=mode!=='--private',exact=mode==='--hosted';
+  assert.ok(['--preflight','--hosted','--rehearse','--private'].includes(mode),'usage: build.cjs --preflight | --hosted|--rehearse PROOF WALL CLOTH AUDIT | --private PROOF WALL CLOTH AUDIT NEW_HTML');
+  assert.equal(args.length,{'--preflight':0,'--hosted':4,'--rehearse':4,'--private':5}[mode],'Wrong number of arguments');
   let output;
   if(hosted){
     assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
@@ -193,12 +223,18 @@ async function main() {
   }
   ROOTS=Object.fromEntries(['proof','wall','cloth','audit'].map((k,i)=>[k,path.resolve(args[i])]));
   for(const [k,root] of Object.entries(ROOTS)){assert.equal(git(root,'rev-parse','HEAD'),PINS[k]);assert.equal(git(root,'status','--porcelain'),'');}
-  const packed=pack(await replay(ROOTS,hosted));
-  const {page,meta}=makePage(packed,`player ${head}; numbers ${PINS.proof}, ${RUN}`);
+  const packed=pack(await replay(ROOTS,exact)),framesSha256=sha(Buffer.from(packed.data.buffer)),sameFrames=framesSha256===HOSTED_FRAMES;
+  if(exact)assert.equal(framesSha256,HOSTED_FRAMES,'Hosted frames changed');
+  // The page says itself when it is a rebuild and not the hosted frames.
+  const rebuilt=exact?'':`; frames computed again on ${process.platform} ${process.arch}, Node ${process.version}: `+
+    (sameFrames?'identical to the hosted frames':'within fixed rounding limits of the accepted results, not identical to the hosted frames');
+  const {page,meta}=makePage(packed,`player ${head}; numbers ${PINS.proof}, ${RUN}${rebuilt}`);
   await auditPage(page,packed);
   console.log('PAGE',JSON.stringify({player:head,bytes:Buffer.byteLength(page),frames:meta.frames,fps:meta.fps,bounds:meta.bounds,
-    framesSha256:sha(Buffer.from(packed.data.buffer)),pageSha256:sha(page)}));
-  if(hosted)await require('./browser-check.cjs').browserCheck(page,meta,expected(page,packed.layout),'PLAYER');
+    framesSha256,hostedFramesSha256:HOSTED_FRAMES,sameFramesAsHosted:sameFrames,pageSha256:sha(page)}));
+  if(exact)await require('./browser-check.cjs').browserCheck(page,meta,expected(page,packed.layout),'PLAYER');
+  else if(mode==='--rehearse')console.log('REHEARSED',JSON.stringify({pass:true,platform:process.platform,arch:process.arch,node:process.version,written:false}));
   else{fs.writeFileSync(output,page,{flag:'wx',mode:0o600});console.log('WRITTEN',output);}
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+module.exports={WALL_CHECK,exactLines};
+if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1;});

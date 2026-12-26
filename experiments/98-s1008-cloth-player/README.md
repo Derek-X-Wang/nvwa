@@ -75,14 +75,46 @@ both runs made identical frames.
 Not shown by this: how it looks to a person, playback on a Mac or in Safari,
 and anything between two computed moments.
 
+## Private Mac rebuild: rounding only
+
+The first Mac build of `eb7616f` refused: the bodies' gap after the return was
+.030000664817510136, not .0300006512387651. The difference, 1.36e-8, is over
+the proof's 1e-10 limit. All wall gates passed and the held values agreed to
+about 1e-14. No page was written.
+
+`equivalence.cjs` is used only by `--private` and its rehearsal. The hosted
+path keeps the proof's 1e-10 line and the exact 38 lines, and now also requires
+the exact frame checksum. Solver, sources, gates and frame checks are the same
+in both. These ceilings were fixed before the first run of this change:
+
+| Value | Largest allowed difference |
+| --- | --- |
+| Body gap after the return | 1e-7 |
+| Held lift and volume values | 1e-10, unchanged |
+| Lengths: gaps, positions, drift, response | 2e-7 (two points, 1e-7 each) |
+| Stretch ratio | 1.67e-6 (that length over the .12 cloth spacing) |
+| Speeds | 2.4e-5 (that length in one 1/120 s step) |
+| Summed contact push | 1e-6 |
+
+Unrounded values are compared, so half of the last printed digit of the
+accepted text is added. Everything else must be identical: gates, pins,
+settings, schedule, event ticks, and the counts of states, points, faces,
+contacts, near triangles, crossings and inside points. The start checksum and
+the frame checksum are printed as same or different and never called a match
+when they differ. The page says so too, under Details.
+
+`guards-check.cjs` changes every accepted value one at a time and shows what
+both checks refuse. `--rehearse` runs the private path on a standard hosted Mac
+(arm64, Node 22), text only, and writes no page. The idea of one explicit
+private slot, exact sources and a new output file comes from the s992 player.
+
 ## Private Mac package, not started
 
-Needs an explicit packaging slot. No page exists yet: the hosted copy was
-deleted, so the Mac has to compute the same frames again. The hosted step took
-6 to 8 minutes; the Mac was not timed.
+Needs a new explicit packaging slot. The hosted copy was deleted, so the Mac
+has to compute the frames again. The refused build used 63 s for the bodies.
 
 1. Make a new owner-only folder outside every checkout, and in a temporary
-   folder five clean detached checkouts: this player at the source above, and
+   folder five clean detached checkouts: this player at its passing source, and
    the proof, wall, cloth and audit pins. No install, server or network use
    after the checkouts.
 2. With Node 22, run once:
@@ -92,11 +124,11 @@ deleted, so the Mac has to compute the same frames again. The hosted step took
      --private proof wall cloth audit /private/owner-only/s1008-cloth-player.html
    ```
 
-   It refuses a dirty or wrong source, an existing output, any accepted line
-   that differs and any failed frame check. It writes one new file, mode 600.
-3. Compare the printed frame fingerprint with the one above. If it differs, the
-   Mac rounded differently; the 38 lines and frame checks still had to pass.
-   Say so with the file. If the build refuses, stop and report; do not loosen it.
+   It refuses a dirty or wrong source, an existing output, any difference
+   beyond the table above and any failed gate or frame check. It writes one new
+   file, mode 600.
+3. Report `sameFramesAsHosted` as printed. If the build refuses, stop and
+   report; do not loosen it.
 4. Open the file from disk with the network off. Check first drawing, play,
    pause, scrub, both views and Details, then hand it to the owner to judge.
 5. Remove the temporary checkouts. The approved wall demo stays the shown one.

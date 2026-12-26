@@ -1,7 +1,7 @@
 name: S1008 offline cloth and body player
 on:
   push:
-    branches: [brain/nvwa-s1008-cloth-player]
+    branches: [brain/nvwa-s1008-cloth-portable]
     paths:
       - 'experiments/98-s1008-cloth-player/*.cjs'
       - 'experiments/98-s1008-cloth-player/player.html'
@@ -14,8 +14,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   player:
-    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1008-cloth-player' }}
-    runs-on: ubuntu-24.04
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1008-cloth-portable' }}
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: exact hosted player, os: ubuntu-24.04, mode: --hosted}
+          - {name: private path rehearsal on Mac arm64, os: macos-15, mode: --rehearse}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -24,6 +31,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: experiments/98-s1008-cloth-player
       - name: Check the page with a small made-up scene
+        if: ${{ matrix.mode == '--hosted' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -36,6 +44,14 @@ jobs:
           path: proof
           persist-credentials: false
           sparse-checkout: experiments/97-s1008-wall-cloth
+      - name: Show what the exact and the private check accept and refuse
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C proof rev-parse HEAD)" = b577886d149ed8c20d54553e659b51af5bf28df8
+          node -p '[process.platform, process.arch, process.version].join(" ")'
+          node source/experiments/98-s1008-cloth-player/guards-check.cjs proof
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: 4bbd5769fa4b6223fe72588575b2453b1732f18b
@@ -60,8 +76,11 @@ jobs:
           sparse-checkout: |
             experiments/s939-cloth-touch
             experiments/s955-doll
-      - name: Replay the accepted proof, check every shown frame and use the real page offline
+      - name: Replay the accepted proof and check every shown frame (hosted also uses the real page offline)
         shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
         run: |
           set -euo pipefail
-          node source/experiments/98-s1008-cloth-player/build.cjs --hosted proof wall cloth audit
+          case "$MODE" in --rehearse) test "$(node -p 'process.platform+process.arch+process.versions.node.split(".")[0]')" = darwinarm6422;; esac
+          node source/experiments/98-s1008-cloth-player/build.cjs "$MODE" proof wall cloth audit
