@@ -24,4 +24,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
           node --version
+          node --check experiments/90-s985-wall-lift/package.cjs
+          node -e 'const fs=require("node:fs"); const html=fs.readFileSync("experiments/90-s985-wall-lift/replay.html","utf8"); new Function(html.match(/<script>([\s\S]*?)<\/script>/)[1]);'
           node experiments/90-s985-wall-lift/check.cjs

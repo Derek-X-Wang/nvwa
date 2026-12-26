@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wall-adjacent lift</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;background:#101820;color:#ecf1f6}*{box-sizing:border-box}body{margin:0}main{width:min(960px,100%);margin:auto;padding:24px}header{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap}h1{font-size:25px;font-weight:650;letter-spacing:-.035em;margin:0}p{color:#a8b8c6;margin:4px 0 0}canvas{display:block;width:100%;aspect-ratio:16/11;max-height:67vh;background:#19252f;border:1px solid #344352;border-radius:12px;margin:18px 0 14px}button{font:inherit;font-weight:650;color:#edf5ff;background:#344657;border:1px solid #506579;border-radius:8px;padding:10px 17px;cursor:pointer}button:hover{background:#41586b}button:focus-visible,input:focus-visible{outline:2px solid #a7dff9;outline-offset:3px}.controls{display:flex;align-items:center;gap:12px}input{flex:1;min-width:64px;accent-color:#89c9e6}output{font-variant-numeric:tabular-nums;color:#c3d3df;white-space:nowrap}.details{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#a8b8c6}.swatch{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}.error{color:#ffae99}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>Wall-adjacent lift</h1><p>Lower body grows, lifts its neighbor through contact, then returns.</p></div><p>Precomputed · 60 Hz</p></header>
+<canvas id="view" aria-label="Side view of two soft bodies mounted against a wall"></canvas>
+<div class="controls"><button id="play" type="button">Pause</button><button id="replay" type="button">Replay</button><input id="seek" aria-label="Playback time" type="range" min="0" value="0" step="1"><output id="time">0.00 s</output></div>
+<div class="details"><span><i class="swatch" style="background:#65b8e3"></i>Lower body &nbsp; <i class="swatch" style="background:#e7a26b"></i>Upper body</span><span id="phase"></span><span id="metrics"></span></div>
+<p id="error" class="error" role="alert"></p>
+</main>
+<script id="metadata" type="application/json">__METADATA__</script>
+<script id="tracks" type="application/octet-stream">__TRACKS__</script>
+<script>
+'use strict';
+// Render only the exact precomputed samples. No physics or network access.
+const el=id=>document.getElementById(id);
+const initialTime=performance.now();
+const canvas=el('view');
+const status={firstFrameMs:null,frame:0,playing:false,error:null};
+window.wallLiftPlayback=status;
+try{
+  const metadata=JSON.parse(el('metadata').textContent);
+  const encoded=el('tracks').textContent;
+  const decoded=atob(encoded),bytes=new Uint8Array(decoded.length);
+  for(let i=0;i<decoded.length;i++)bytes[i]=decoded.charCodeAt(i);
+  const samples=new Float64Array(bytes.buffer);
+  const {mesh,rows,steps,h,peak}=metadata;
+  const stride=mesh.reduce((sum,m)=>sum+m.count*3,0), last=rows.length-1;
+  if(samples.length!==stride*rows.length)throw Error('Invalid playback track length');
+  const gl=canvas.getContext('webgl',{alpha:false,antialias:true,preserveDrawingBuffer:false});
+  if(!gl)throw Error('WebGL is unavailable in this browser');
+  const vertex=`
+    attribute vec3 position;
+    attribute vec3 normal;
+    uniform float aspect;
+    varying vec3 n;
+    void main(){
+      vec3 camera=vec3(0.0,0.80,0.60);
+      vec3 right=vec3(0.0,0.60,-0.80);
+      gl_Position=vec4((dot(position,right)+0.18)/(2.25*aspect),
+                      (position.x+0.37)/2.25,-dot(position,camera)/4.0,1.0);
+      n=normal;
+    }`;
+  const fragment=`
+    precision mediump float;
+    varying vec3 n;
+    uniform vec3 color;
+    void main(){
+      vec3 unit=normalize(n);
+      vec3 light=normalize(vec3(0.66,0.38,0.88));
+      vec3 halfVector=normalize(light+vec3(0.0,0.80,0.60));
+      float diffuse=max(0.0,dot(unit,light));
+      float shine=pow(max(0.0,dot(unit,halfVector)),24.0)*0.13;
+      gl_FragColor=vec4(color*(0.49+0.51*diffuse)+vec3(shine),1.0);
+    }`;
+  function compile(type,source){
+    const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);
+    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+    return shader;
+  }
+  const program=gl.createProgram();
+  gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.clearColor(.075,.115,.15,1);
+  const attributes={position:gl.getAttribLocation(program,'position'),normal:gl.getAttribLocation(program,'normal')};
+  const uniforms={aspect:gl.getUniformLocation(program,'aspect'),color:gl.getUniformLocation(program,'color')};
+  const colors=[[.40,.72,.89],[.91,.63,.42]];
+  function geometry(count,triangles,color){
+    const index=new Uint16Array(triangles), indices=gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index,gl.STATIC_DRAW);
+    return {count,index,indices,color,positions:new Float32Array(count*3),normals:new Float32Array(count*3),positionBuffer:gl.createBuffer(),normalBuffer:gl.createBuffer()};
+  }
+  const bodies=mesh.map((m,i)=>geometry(m.count,m.triangles,colors[i]));
+  const wall=geometry(4,[0,1,2,0,2,3],[.31,.38,.45]);
+  wall.positions.set([-2.45,-1.65,0, 1.62,-1.65,0, 1.62,1.65,0, -2.45,1.65,0]);
+  // Area-weighted vertex normals derived anew from each stored mesh sample.
+  function normals(body){
+    const {positions:p,normals:n,index}=body;n.fill(0);
+    for(let i=0;i<index.length;i+=3){
+      const a=index[i]*3,b=index[i+1]*3,c=index[i+2]*3;
+      const ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2];
+      const vx=p[c]-p[a],vy=p[c+1]-p[a+1],vz=p[c+2]-p[a+2];
+      const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+      for(const k of [a,b,c]){n[k]+=nx;n[k+1]+=ny;n[k+2]+=nz;}
+    }
+    for(let i=0;i<n.length;i+=3){const l=Math.hypot(n[i],n[i+1],n[i+2])||1;n[i]/=l;n[i+1]/=l;n[i+2]/=l;}
+  }
+  function draw(body){
+    normals(body);
+    for(const [name,buffer,data] of [['position',body.positionBuffer,body.positions],['normal',body.normalBuffer,body.normals]]){
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(attributes[name]);gl.vertexAttribPointer(attributes[name],3,gl.FLOAT,false,0,0);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,body.indices);gl.uniform3fv(uniforms.color,body.color);
+    gl.drawElements(gl.TRIANGLES,body.index.length,gl.UNSIGNED_SHORT,0);
+  }
+  let frame=0,playing=true,epoch=0;
+  const seek=el('seek');seek.max=String(last);
+  function render(index){
+    const pixelRatio=Math.min(window.devicePixelRatio||1,2),width=Math.max(1,Math.round(canvas.clientWidth*pixelRatio)),height=Math.max(1,Math.round(canvas.clientHeight*pixelRatio));
+    if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+    gl.viewport(0,0,width,height);gl.uniform1f(uniforms.aspect,width/height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);draw(wall);gl.disable(gl.POLYGON_OFFSET_FILL);
+    let offset=index*stride;
+    for(const body of bodies){body.positions.set(samples.subarray(offset,offset+body.positions.length));offset+=body.positions.length;draw(body);}
+    const row=rows[index];
+    seek.value=String(index);el('time').textContent=`${(index*h).toFixed(2)} / ${(last*h).toFixed(2)} s`;
+    el('phase').textContent=index<=steps.ramp?'Growth':index<=steps.ramp+steps.hold?'Hold':index<=steps.ramp+steps.hold+steps.release?'Release':'Settle';
+    el('metrics').textContent=`Lower volume target ${row.growth.toFixed(2)}× · Upper lift ${row.lift.toFixed(3)}`;
+    frame=index;status.frame=index;
+  }
+  function setPlaying(value){playing=value;status.playing=value;el('play').textContent=value?'Pause':'Play';}
+  function animate(now){
+    if(playing){if(!epoch)epoch=now-frame*h*1000;const next=Math.min(last,Math.floor((now-epoch)/(h*1000)));
+      if(next!==frame)render(next);if(next===last){setPlaying(false);epoch=0;}}
+    requestAnimationFrame(animate);
+  }
+  el('play').onclick=()=>{if(!playing&&frame===last)render(0);epoch=0;setPlaying(!playing);};
+  el('replay').onclick=()=>{render(0);epoch=0;setPlaying(true);};
+  seek.oninput=()=>{setPlaying(false);epoch=0;render(Number(seek.value));};
+  new ResizeObserver(()=>render(frame)).observe(canvas);
+  render(0);setPlaying(true);
+  status.firstFrameMs=performance.now();status.renderMs=performance.now()-initialTime;status.frames=rows.length;status.peak=peak;
+  requestAnimationFrame(animate);
+}catch(error){
+  status.error=String(error);el('error').textContent='Playback could not start. '+error.message;
+  for(const id of ['play','replay','seek'])el(id).disabled=true;
+}
+</script>
+</body>
+</html>
