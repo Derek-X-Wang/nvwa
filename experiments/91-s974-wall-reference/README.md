@@ -2,6 +2,8 @@
 
 Independent source-only diagnostic from public `3646613e6b16d854d4f50907fc3866dc2729e249`. The prior hosted [51953587270](https://github.com/Derek-X-Wang/nvwa/actions/runs/51953587270) intentionally exited with `INCOMPLETE`. Its 5% plate loads were 1.0155849772209733 and 1.4008175950854749, with held elastic energies 0.125746969790872 and 0.0496300089359599. Both failed their equilibrium criteria.
 
+This correction starts at public `6fd48cae5605c383d7bb92da106b83c43789cf16`, whose hosted [51955114885](https://github.com/Derek-X-Wang/nvwa/actions/runs/51955114885) intentionally reported `INCOMPLETE` with a normalized free residual of 0.0011121611870343645, plate load 1.7332889149345025 and energy 0.02445786408269917. Correct the Cholesky backward substitution to divide the entire numerator by the actual diagonal. The added 2×2 preflight requires relative infinity residual at most 1e-12 for the corrected solution and failure of the former result [1.5, 3]. Accepted step sizes and the attempted Newton system's relative infinity residual are logged for diagnosis.
+
 ## Predetermined static protocol
 
 Use the original passive upper body from experiment 89, with 343 nodes, 1296 tetrahedra, 432 boundary triangles, 25 fixed rear mount nodes, growth 1, shear 15 and bulk 6400. The same frictionless wall at Z=0 and plate at Z=0.95 H0 constrain all nodes, where H0 is the generated rest height 0.602. The plate is at 0.5719. The retained geometry checks require J > 1e-6 for every tet, exact mounts, zero penetration and strict crossing count, and absolute volume error below 5%. The same checks cover initial, accepted and final iterates. Contact uses only a normal compressive multiplier when a free coordinate lies exactly on the applicable bound.
@@ -12,7 +14,7 @@ Predeclare a relative limit of 1e-6, with an internal optimization target of 1e-
 
 At the central solution measure the two tiny offsets independently by starting both solves from that same central geometry and re-minimizing with plates at Z +/- 1e-5 H0. The compression load is positive and must equal the negative central derivative of minimized energy with respect to plate Z, using the same force denominator. Report both one-sided signed slopes and require both positive, and require the central difference to agree to 1e-6. All three solutions must independently meet the geometric, KKT, equilibrium, retained-energy and curvature criteria. If any check fails, report `INCOMPLETE` with nonzero exit. No further displacement levels are tested; there is no parameter sweep or material inference.
 
-The fixed budget is 100 iterations per position, 24 backtracking trials per search and 300 seconds total within an eight-minute standard Ubuntu job. One source pass is planned, with a second hosted attempt permitted only for infrastructure retry of the same test. The branch/path-scoped workflow checks the exact parent and leaves both previous source paths intact.
+The fixed budget is 100 iterations per position, 24 backtracking trials per search and 300 seconds total within an eight-minute standard Ubuntu job. This corrective round permits one hosted run only, regardless of verdict. The branch/path-scoped workflow checks the exact parent and leaves both previous source paths intact.
 
 ## Public source and execution boundary
 

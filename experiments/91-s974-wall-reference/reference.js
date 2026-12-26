@@ -158,9 +158,38 @@ function backsolve(factorization, model, fixed, gradient) {
   }
   for (let i=n-1;i>=0;i--) {
     if (fixed[i]) continue;
-    for (let j=i+1;j<=Math.min(n-1,i+band);j++) p[i] -= l[j*stride+j-i]*p[j]/l[i*stride];
+    for (let j=i+1;j<=Math.min(n-1,i+band);j++) p[i] -= l[j*stride+j-i]*p[j];
+    p[i] /= l[i*stride];
   }
   return p;
+}
+
+function linearResidual(hessian, model, fixed, gradient, shift, direction) {
+  const {n,band,stride} = model;
+  let residual = 0, rhs = 0;
+  for (let i=0;i<n;i++) {
+    if (fixed[i]) continue;
+    let v = gradient[i]+(hessian[i*stride]+shift)*direction[i];
+    for (let j=Math.max(0,i-band);j<i;j++) v += hessian[i*stride+i-j]*direction[j];
+    for (let j=i+1;j<=Math.min(n-1,i+band);j++) v += hessian[j*stride+j-i]*direction[j];
+    residual = Math.max(residual,Math.abs(v));
+    rhs = Math.max(rhs,Math.abs(gradient[i]));
+  }
+  return residual/(rhs || 1);
+}
+
+function linearPreflight() {
+  // A=[[4,2],[2,10]], b=[6,12]; store A in the solver's lower band.
+  const model = {n:2,band:1,stride:2}, fixed = new Uint8Array(2);
+  const hessian = Float64Array.of(4,0,10,2), gradient = Float64Array.of(-6,-12);
+  const f = factor(hessian,model,fixed,0);
+  assert.ok(f,'Linear preflight factorization failed');
+  const x = backsolve(f,model,fixed,gradient), old = [1.5,3];
+  const relativeResidual = linearResidual(hessian,model,fixed,gradient,0,x);
+  const oldRelativeResidual = linearResidual(hessian,model,fixed,gradient,0,old);
+  const limit = 1e-12;
+  log('STATIC_LINEAR_PREFLIGHT',{x:[...x],expected:[1,1],old,relativeResidual,oldRelativeResidual,limit});
+  assert.ok(relativeResidual<=limit && oldRelativeResidual>limit,'Linear preflight failed');
 }
 
 function supports(body, model, position, state) {
@@ -225,7 +254,8 @@ function newtonDirection(body, model, position, state, active) {
         fixed[k]=1; blocked=true;
       }
     }
-    if (!blocked) return {direction,factorizations,shift};
+    if (!blocked) return {direction,factorizations,shift,
+      relativeLinearResidual:linearResidual(state.hessian,model,fixed,state.gradient,shift,direction)};
   }
   return {direction:null,factorizations};
 }
@@ -270,6 +300,7 @@ function solve(body, model, position, seed, label) {
     const step = newtonDirection(body,model,position,state,fixed);
     factorizations += step.factorizations;
     let accepted = step.direction && lineSearch(body,model,position,state,step.direction);
+    const newtonAccepted = !!accepted;
     if (!accepted) {
       // A diagonal preconditioned feasible descent safeguard for a blocked or
       // non-descending Newton step. It uses the same energy and constraints.
@@ -278,6 +309,8 @@ function solve(body, model, position, seed, label) {
       accepted = lineSearch(body,model,position,state,p);
     }
     if (!accepted) { reason='line search exhausted'; break; }
+    log('STATIC_STEP',{label,iterations,alpha:accepted.alpha,newtonAccepted,
+      relativeLinearResidual:step.relativeLinearResidual??null,shift:step.shift??null});
     minAcceptedJ = Math.min(minAcceptedJ,accepted.minJ);
   }
   if (performance.now()>=DEADLINE) reason='time budget';
@@ -316,6 +349,7 @@ function main() {
     mounts:body.anchors.length,shear:SHEAR,bulk:BULK,minJ:MIN_J,band:model.band,relativeLimit:REL,solveTarget:SOLVE_REL,
     maxIterationsPerPosition:MAX_ITER,maxLineTrials:MAX_LINES,totalSolveSeconds:300,loadSign:'compression positive; -dE/d(plate Z)'});
   preflight(body);
+  linearPreflight();
   const rest = evaluate(body,model);
   assert.ok(Math.abs(rest.energy)<1e-12 && rest.gradient.every(g=>Math.abs(g)<1e-8));
   const center = solve(body,model,position,body.rest,'5%');

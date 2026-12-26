@@ -1,7 +1,7 @@
-name: S974 static 5 percent wall reference
+name: S974 corrected static 5 percent wall reference
 on:
   push:
-    branches: [brain/nvwa-s974-wall-reference]
+    branches: [brain/nvwa-s974-wall-reference-corrected]
     paths:
       - '.github/workflows/s974-wall-reference.yml'
       - 'experiments/91-s974-wall-reference/**'
@@ -9,12 +9,13 @@ permissions:
   contents: read
 jobs:
   static-reference:
-    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-wall-reference' }}
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-wall-reference-corrected' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 2
           sparse-checkout: |
@@ -26,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 3646613e6b16d854d4f50907fc3866dc2729e249
+          test "$(git rev-parse HEAD^)" = 6fd48cae5605c383d7bb92da106b83c43789cf16
           git diff --exit-code HEAD^ HEAD -- experiments/89-s974-wall-contact experiments/90-s974-wall-plane
           printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
           node --version
