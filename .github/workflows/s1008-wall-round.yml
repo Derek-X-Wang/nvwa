@@ -1,0 +1,36 @@
+name: S1008 bounded wall round
+on:
+  push:
+    branches: [brain/nvwa-s1008-wall-round]
+    paths:
+      - 'experiments/96-s1008-wall-round/stage.json'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  step:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1008-wall-round' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+            experiments/94-s992-graded-growth
+            experiments/96-s1008-wall-round
+      - name: Run the preregistered step as text only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          for source in experiments/96-s1008-wall-round/*.cjs; do
+            node --check "$source"
+          done
+          node experiments/96-s1008-wall-round/check.cjs
