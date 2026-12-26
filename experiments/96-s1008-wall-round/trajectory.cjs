@@ -82,11 +82,20 @@ function run(config,mode) {
       log('HELD',{name:config.name,mode,hold,...held});
     }
   }
+  // Evidence-only runs stop at one tick of the same ramp and keep that state.
+  const stop=config.stopAt?config.stopAt[mode]*n:total;
   let index=0;
   try {
     save(initial,0);
-    for(index=1;index<=total;index++){last=stepAttached(scene,continuation(index/n));save(last,index);}
+    for(index=1;index<=stop;index++){last=stepAttached(scene,continuation(index/n));save(last,index);}
   } catch(error){failed={index,tick:index/n,seconds:index/n*H,target:continuation(index/n),reason:String(error).slice(0,900)};}
+  if(config.stopAt){
+    const state=failed?null:{bodies:scene.bodies.map(b=>({...b,selfPairs:null,x:b.x.map(p=>[...p])}))};
+    const report={name:config.name,mode,partial:true,tick:config.stopAt[mode],target:continuation(config.stopAt[mode]),failed,coverage,
+      volumeErrors:last.bodies.map(b=>b.volumeError),speed:last.bodies.map(b=>b.speed)};
+    log('PARTIAL',report);
+    return {report,snapshot:state};
+  }
   const done=!!held;
   const gates={complete:!failed&&coverage.states===total+1,
     settled:done&&Math.max(...hold.drift)<=LIMIT.drift&&Math.max(...hold.maxSpeed)<=LIMIT.speed,

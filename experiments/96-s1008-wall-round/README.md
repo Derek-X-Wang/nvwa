@@ -74,3 +74,22 @@ printed as `pinnedGates` and are not relaxed or claimed.
 These are discrete sampled checks. They do not establish how it looks to a
 person. The job is text only on a standard hosted runner. Only a change to
 `stage.json` starts it. There is no private package in this task.
+
+## Step 1 outcome and one added measurement
+
+[Run 51986343149](https://github.com/Derek-X-Wang/nvwa/actions/runs/51986343149) on
+`ae162b7e076945357af174b0da05087415cf536c` rejected both 12-cell runs. The
+solver hit an inverted elastic cell inside a sweep: at tick 68 (1.48x) and
+143.5 (1.94x) with contact, and at ticks 219 (2.49x) and 257 (2.68x) without
+contact. No invalid state was output. The coarse 1/120 s run also missed the
+hold speed limit in the upper body (.0353, limit .003). By the rule above,
+steps 2 and 3 stay on the original 6-cell mesh at 1/60 s.
+
+That run could not answer whether the kink survives a finer mesh, so
+`step1-evidence` was added afterwards. It decides nothing:
+
+- The same fine and coarse 1/120 s runs, compared at ticks both completed:
+  1.8x with contact and 2.6x without. These are states on the ramp, not holds.
+- A display-only subdivision of the held 3x coarse result, which the task
+  allows if disclosed. Its added points are interpolated, not solved. The
+  actual resulting triangles are audited, and failures are printed.

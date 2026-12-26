@@ -16,6 +16,7 @@ const {bodyGeometry}=require('../91-s986-wall-signal/metrics.cjs');
 const {CONTROL}=require('../94-s992-graded-growth/candidate.cjs');
 const {balanceSurfaces}=require('../94-s992-graded-growth/balance-metrics.cjs');
 const {BALANCE}=require('./scene.cjs');
+const {subdivide}=require('./subdivide.cjs');
 const shape=require('./shape.cjs');
 
 const log=(label,data)=>console.log(label,JSON.stringify(data));
@@ -107,6 +108,41 @@ async function step1() {
   return !!chosen;
 }
 
+// Added after run 51986343149, where neither fine physical run completed.
+// It changes no decision: it only tells facet corners from a solved kink.
+async function step1Evidence() {
+  const stopAt={pair:120,off:240};
+  const raw=await trajectories([{...config('c6-half',6,2,'graded'),stopAt},{...config('c12-half',12,2,'graded'),stopAt},config('graded-c6',6,1,'graded')]);
+  let ok=true;
+  for(const mode of ['pair','off']){
+    const c=raw['c6-half'][mode],f=raw['c12-half'][mode];
+    if(!c.snapshot||!f.snapshot){ok=false;continue;}
+    const label=`solved mesh, target ${c.report.target}, contact ${mode==='pair'?'on':'off'}`,[a,b]=[c,f].map(r=>r.snapshot.bodies[0]);
+    for(const v of ['side','diagonalFront']){
+      const [p,q]=[a,b].map(body=>shape.outline(body,body.x,v));
+      log('OUTLINE',{name:label,body:'lower',mesh:6,...shape.brief(p)});log('OUTLINE',{name:label,body:'lower',mesh:12,...shape.brief(q)});
+      log('OUTLINE_COMPARE',{label,body:'lower',...shape.compareOutlines(p,q)});
+    }
+    log('FRONT_LINE',{name:label,mesh:6,nodes:shape.meridian(a,6)});log('FRONT_LINE',{name:label,mesh:12,nodes:shape.meridian(b,12)});
+  }
+  const held=analyze(raw['graded-c6']);
+  matchRecorded(held,RECORDED.graded);
+  for(const kind of ['linear','cubic']){
+    const {bodies,audit}=subdivide(raw['graded-c6'].pair.snapshot,kind);
+    log('SUBDIVISION_AUDIT',{kind,...audit});
+    bodies.forEach((body,j)=>{
+      const k=j?'upper':'lower';
+      for(const v of ['side','diagonalFront']){
+        const o=shape.outline(body,body.x,v);
+        log('OUTLINE',{name:'subdivided '+kind,body:k,...shape.brief(o)});
+        log('OUTLINE_COMPARE',{label:'subdivided '+kind+', held 3x',body:k,...shape.compareOutlines(held.shape.outlines[k][v],o)});
+      }
+    });
+    log('FRONT_LINE',{name:'subdivided '+kind,mesh:12,nodes:shape.meridian(bodies[0],12)});
+  }
+  return ok;
+}
+
 async function step2(cells,substeps) {
   const a=await analyzed([config('graded',cells,substeps,'graded'),config('balanced',cells,substeps,'balanced')]);
   const b=a.balanced,l=b.shape?.surfaces.lower,[lo,hi]=TARGET.absoluteRatio;
@@ -154,17 +190,18 @@ async function step3(cells,substeps,field) {
 }
 
 async function main() {
-  const {stage,cells,substeps,field}=require('./stage.json');
+  const {cells,substeps,field}=require('./stage.json'),stage=process.argv[2];
   require('./pin.cjs');
   solverControls();
   shape.controls();
   log('STAGE',{stage,cells,substeps,field,node:process.version,cpus:os.availableParallelism()});
   let pass;
-  if(stage===1)pass=await step1();
+  if(stage==='step1')pass=await step1();
+  else if(stage==='step1-evidence')pass=await step1Evidence();
   else {
     assert.ok([6,12].includes(cells)&&[1,2].includes(substeps));
-    if(stage===2)pass=await step2(cells,substeps);
-    else {assert.equal(stage,3);assert.ok(['graded','balanced'].includes(field));pass=await step3(cells,substeps,field);}
+    if(stage==='step2')pass=await step2(cells,substeps);
+    else {assert.equal(stage,'step3');assert.ok(['graded','balanced'].includes(field));pass=await step3(cells,substeps,field);}
   }
   log('RESULT',{stage,pass});
   if(!pass)process.exitCode=1;

@@ -12,8 +12,13 @@ concurrency:
 jobs:
   step:
     if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1008-wall-round' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [step1-evidence, step2]
+    name: ${{ matrix.stage }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -33,4 +38,4 @@ jobs:
           for source in experiments/96-s1008-wall-round/*.cjs; do
             node --check "$source"
           done
-          node experiments/96-s1008-wall-round/check.cjs
+          node experiments/96-s1008-wall-round/check.cjs ${{ matrix.stage }}
