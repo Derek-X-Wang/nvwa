@@ -87,3 +87,55 @@ On the Mac only syntax was checked. The kb skill was not at the known paths.
 Repaired once: `b0dcdf1` ([run 52013349422](https://github.com/Derek-X-Wang/nvwa/actions/runs/52013349422))
 stopped in the made-up test, which expected a short sheet to touch a ball below
 its hem. Only the made-up test changed. Nothing had been computed.
+
+## Result
+
+Source `3135512129589155e1fc211eb7ecec4f1529292c`,
+[run 52013472904](https://github.com/Derek-X-Wang/nvwa/actions/runs/52013472904), 26 min, the first and only
+computed run. `short`, `long` and `soft` each pass the 13 frozen gates, and both long
+swatches pass `coverage`. All 38 lines of `short` equal the accepted output.
+
+| Held state unless noted | short | long | soft |
+| --- | ---: | ---: | ---: |
+| Whole hem below the section, settled (needs .36) | -.698 | .760 | .762 |
+| Whole hem below the section, held (needs .36) | -.873 | .536 | .542 |
+| Mean hem height / section height | -.232 / -1.021 | -1.640 / -1.021 | -1.642 / -1.021 |
+| Lower body front area with cloth in front | 23% | 69% | 69% |
+| Largest edge stretch, whole run | 3.6% | 5.3% | 5.3% |
+| Crossings, points inside, self crossings | 0 | 0 | 0 |
+| Largest hold drift (limit .01) | .0047 | .0006 | .0011 |
+| Return difference, largest (limit .05) | .0170 | .0000009 | .0347 |
+| Bending across the width, RMS gross / local, degrees | 4.7 / 10.1 | 4.8 / 13.0 | 4.9 / 15.0 |
+| Bending along the length, RMS gross / local, degrees | 2.8 / 5.6 | 2.2 / 4.6 | 2.1 / 4.7 |
+| Below the section, RMS local / strongest local, degrees | none there | 15.1 / 36.5 | 18.6 / 46.8 |
+
+- One way holds in all runs: recorded body frames unchanged, and every body
+  point exactly at its recorded place after every cloth step.
+- Most of the bending is narrow up-and-down pleats across the width, not one broad
+  bend. The hem middle hangs .14 farther out than the section; the hem
+  sides hang .42 to .44 less far out than the section.
+- The softer bend setting barely moves the cloth as a whole (mean .0075 held)
+  and does not change coverage. It moves the hem up to .092 and makes the
+  hanging pleats sharper (local RMS 15.1 to 18.6). It also returns to a
+  slightly different pleat position. With one run each, part of the difference
+  may be which pleat pattern the cloth fell into, not the setting itself.
+- Straight pull stiffness changed by -.085%.
+
+Limits of the readout:
+
+- The `noise` label is too broad. It holds 153 of 278 folds in `long` and 200
+  of 299 in `soft`, but no point's local bend moved more than .75 degrees in
+  the held window. So these are not shaking. They are neighbours turning
+  opposite ways: pleats only one or two points wide, too narrow for this
+  mesh to draw well. Treat pleat sharpness and count as mesh limited, not as
+  real fabric creases.
+- Point loading is flagged: 5 points carry 38% of the contact push in the
+  hold, strongest at rows 5 and 6 near the middle column. It is 37% with still
+  bodies, so growth does not cause it. Edge loading is not flagged: both sides
+  together carry .4 to .6%, the hem none. The short run was left untouched, so
+  it has no such record to compare with.
+- The cloth never came within .025 of itself or reached the wall clearance.
+  Those zeros do not test folding onto itself or wall contact.
+
+Sample only: one synthetic swatch, narrower than the grown lower body. It says
+nothing about how it looks to a person, about clothing or about fit.
