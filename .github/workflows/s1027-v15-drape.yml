@@ -1,0 +1,47 @@
+name: S1027 public V15 initial geometry gate
+on:
+  push:
+    branches: [brain/nvwa-s1027-v15-drape]
+permissions:
+  contents: read
+jobs:
+  geometry:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1027-v15-drape' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /experiments/s1027-v15-drape/
+            /experiments/63-b1-accessory-fit/fit.py
+            /assets/characters/mpfb-b1-v15/manifest.json
+            /assets/characters/mpfb-b1-v15/base.obj
+            /assets/characters/mpfb-b1-v15/body.mhclo
+            /assets/characters/mpfb-b1-v15/composite.json
+            /assets/characters/mpfb-b1-v15/empty.macro
+            /assets/characters/mpfb-b1-v15/rig.game_engine.json
+            /assets/characters/mpfb-b1-v15/weights.game_engine.json
+            /assets/characters/mpfb-b1-v15/vertex_groups.json
+            /assets/characters/mpfb-b1-v15/targets/
+            /assets/characters/mpfb-b1-v15/garment/
+            /assets/characters/mpfb-b1-v15/licenses/
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6ea5ba96c9600b7af8ddc610040915a1d09c6411
+          path: pinned
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/s939-cloth-touch
+            experiments/s955-doll
+      - name: Verify public source and first geometry gate
+        run: node source/experiments/s1027-v15-drape/preflight.cjs "$GITHUB_WORKSPACE/pinned"
+      - name: Check both source trees stayed clean
+        if: ${{ always() }}
+        run: |
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          test -z "$(git -C pinned status --porcelain --untracked-files=all)"
