@@ -1,0 +1,73 @@
+name: S1008 native Mac arm64 cloth reference
+# The -repeat branch only ever points at the same commit as the main one, so the
+# same source runs again on a fresh machine. Result notes are pushed with
+# [skip ci].
+on:
+  push:
+    branches: [brain/nvwa-s1008-cloth-arm-ref, brain/nvwa-s1008-cloth-arm-ref-repeat]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  native:
+    # macos-15 is the standard arm64 runner, free only while the repository is public.
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.event.repository.private == false }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+          sparse-checkout: experiments/100-s1008-cloth-arm-ref
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: eb7616fc04dc150eedcfbc65f507f0df4a11149d
+          path: player
+          persist-credentials: false
+          sparse-checkout: experiments/98-s1008-cloth-player
+      - name: Check the frozen page with a small made-up scene
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          node --check source/experiments/100-s1008-cloth-arm-ref/native.cjs
+          node source/experiments/100-s1008-cloth-arm-ref/native.cjs --preflight player
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b577886d149ed8c20d54553e659b51af5bf28df8
+          path: proof
+          persist-credentials: false
+          sparse-checkout: experiments/97-s1008-wall-cloth
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 4bbd5769fa4b6223fe72588575b2453b1732f18b
+          path: wall
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+            experiments/94-s992-graded-growth
+            experiments/96-s1008-wall-round
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 49cb68572cadce25e15f17f3c31306a0f33c85d4
+          path: cloth
+          persist-credentials: false
+          sparse-checkout: experiments/s939-cloth-touch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6ea5ba96c9600b7af8ddc610040915a1d09c6411
+          path: audit
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/s939-cloth-touch
+            experiments/s955-doll
+      - name: Replay the frozen proof natively, check every shown frame and use the real page offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          node source/experiments/100-s1008-cloth-arm-ref/native.cjs --hosted player proof wall cloth audit

@@ -1,0 +1,62 @@
+# S1008 native Mac arm64 reference of the wall and swatch proof
+
+The accepted Ubuntu result stays as it is: player `eb7616f`,
+[run 52001903126](https://github.com/Derek-X-Wang/nvwa/actions/runs/52001903126), strict and unchanged.
+A Mac cannot repeat its bits, because `Math.pow` differs in the last digit
+(`1a9e3be`, [run 52004512687](https://github.com/Derek-X-Wang/nvwa/actions/runs/52004512687);
+`338ef23`, [run 52006204676](https://github.com/Derek-X-Wang/nvwa/actions/runs/52006204676)).
+
+This folder does not call the two equal and allows no tolerance. It makes a
+second, separate reference: the same frozen sources and the same physical
+gates, computed natively on macOS arm64.
+
+## What is frozen and what changes
+
+`native.cjs` loads the frozen files by commit and edits their text in memory at
+points that must each occur exactly once.
+
+| Part | Commit | Edit |
+| --- | --- | --- |
+| Proof | `b577886` | returns its states; the Ubuntu returned gap is no longer compared; the label says so |
+| Wall, cloth, triangle audit | the proof's own pins | none |
+| Player page | `eb7616f` | none; only the source line under Details names the Mac |
+| Frame packing and frame checks | `eb7616f` | none |
+| Browser check | `eb7616f` | Chrome path, temporary folder, no keychain prompt |
+
+## Physical acceptance and identity guard
+
+These are two separate questions.
+
+**Physical acceptance** uses only frozen limits: the wall run's 8 gates, the
+proof's 13 gates, and all 2282 shown pairs decoded from the page (no crossing,
+no cloth point inside, no self crossing, fixed top row, gap and stretch no
+worse than this run recorded, within 1e-6). The returned gap has its own
+physical gate in the wall run: over .02 with no contact. The sources, setup,
+limits and gate results must be word for word the accepted lines. The five held
+body values must still equal Ubuntu to 1e-10.
+
+**Identity guard**: replaced only for values that asked "is this the Ubuntu
+number?": the returned gap, the printed outputs, the near counts, the frame
+hash. The Mac record holds every value unrounded, plus hashes of the unrounded
+states, the shown frames and the page. A repeat must be exactly the same text.
+The differences from Ubuntu are printed as information, never as a match.
+
+## Rules fixed before the first run
+
+1. First run on the standard hosted `macos-15` arm64 machine, which is free
+   while the repository is public. The page must also pass the browser check
+   there. A made-up scene tests page and browser before anything is computed;
+   only that step may be repaired.
+2. The same commit runs again on a fresh machine through the `-repeat` branch.
+   All `MAC` lines must be identical.
+3. If a gate, a frame check or the repeat fails, stop. No solver edit, no
+   tolerance, no export.
+4. Only text stays, in the run logs. The page and browser profile exist in the
+   runner's temporary folder and are deleted. No artifact, cache or upload.
+5. After both runs agree, their text becomes `mac-reference.txt`. `--private`
+   refuses without it, without a slot, on another V8 family, or on any
+   difference. The page contains no commit of this folder, so a later local
+   build must give the exact file that was checked here.
+
+The requested kb skill is not installed at its known paths. Reused instead: the
+player's replay method, and the `macos-15` finding from the portable check.
