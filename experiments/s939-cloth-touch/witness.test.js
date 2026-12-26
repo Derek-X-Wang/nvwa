@@ -391,7 +391,7 @@ test('hanging lower-left returns down within one second of center release',t=>{
           else sum.rightDy+=dy;
           sum.maxShift=Math.max(sum.maxShift,length(sub(point(p,v),point(previous,v))));
         }
-        if(stage==='predicted' || (iteration===6 && ['distance','bend','release','contact'].includes(stage))){
+        if(stage==='predicted' || (iteration===6 && ['distance','bend','release','area','contact'].includes(stage))){
           stages.push({stage,iteration,cornerY:p[tail*3+1],elements:elementTrace(cloth,p)});
         }
         previous=p.slice();

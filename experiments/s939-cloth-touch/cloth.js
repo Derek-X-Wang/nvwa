@@ -235,6 +235,40 @@
     p[b + 2] += wb * scale * dz;
   }
 
+  // A triangle can collapse through shear without collapsing any one edge.
+  // Constrain actual 3D area only in compression, leaving rotations, folds
+  // and tensile extension free. The gradient distributes correction according
+  // to each live vertex's inverse mass, preserving anchors and hard grips.
+  function projectAreaCompression(p, previous, mass, face) {
+    const [a, b, c] = face;
+    const ab = vector(p, a, b), ac = vector(p, a, c);
+    const n = cross(ab, ac);
+    const area = Math.hypot(...n); // twice the material triangle area
+    const minimum = SPACING * SPACING * 0.5;
+    if (area >= minimum) return;
+    const normal = area > 1e-10 ? n : cross(vector(previous, a, b), vector(previous, a, c));
+    const normalLength = Math.hypot(...normal);
+    if (normalLength < 1e-12) return;
+    const unit = normal.map(value => value / normalLength);
+    const gradients = [
+      cross(vector(p, c, b), unit),
+      cross(vector(p, a, c), unit),
+      cross(vector(p, b, a), unit),
+    ];
+    let denominator = 0;
+    for (let i = 0; i < 3; i++) {
+      const gradient = gradients[i];
+      denominator += mass[face[i]] * (gradient[0] ** 2 + gradient[1] ** 2 + gradient[2] ** 2);
+    }
+    if (denominator < 1e-12) return;
+    const correction = (minimum - area) / denominator;
+    for (let i = 0; i < 3; i++) {
+      const scale = mass[face[i]] * correction;
+      const offset = face[i] * 3;
+      for (let k = 0; k < 3; k++) p[offset + k] += scale * gradients[i][k];
+    }
+  }
+
   class Cloth {
     constructor({ mode = 'flat', material = 'stretch', elasticity = 0.45, tear = false, gravity = 6 } = {}) {
       if (mode !== 'flat' && mode !== 'cylinder') throw new Error('invalid cloth mode');
@@ -447,6 +481,10 @@
           }
         }
         this.traceStep?.('release', iteration, p);
+        if (this.mode === 'flat' && !cotton) {
+          for (const face of this.faces) projectAreaCompression(p, this.previous, this.inverseMass, face);
+          this.traceStep?.('area', iteration, p);
+        }
         if (this.mode === 'cylinder') {
           for (let v = 0; v < this.inverseMass.length; v++) {
             if (this.inverseMass[v]) projectCylinder(p, 3 * v);
