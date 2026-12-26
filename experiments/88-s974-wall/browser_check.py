@@ -108,9 +108,13 @@ def run():
         start = wait_for(lambda v: v['tick'] >= 3, 'initial')
         require(start['target'] == 1 and start['report']['minimum'] > .02, 'initial bodies not clear')
         require(execute('return document.location.protocol') == 'file:', 'not offline file')
+        expected = {page.replace('wall.html', f) for f in ('physics.js', 'ui.js')}
+        scripts = execute('return Array.from(document.scripts, s=>s.src)')
+        require(len(scripts) == 2 and set(scripts) == expected, 'unexpected script source')
+        # Chromium can omit file:// resource timing entries. The live tick
+        # check above proves execution of both exact local script elements.
         resources = execute('return performance.getEntriesByType("resource").map(r=>r.name)')
-        require(set(resources) == {page.replace('wall.html', f) for f in ('physics.js', 'ui.js')},
-                'unexpected resource path')
+        require(set(resources) <= expected, 'unexpected resource path: ' + json.dumps(resources))
         require(execute('return navigator.onLine') is False, 'browser was not offline')
 
         def element(selector):
