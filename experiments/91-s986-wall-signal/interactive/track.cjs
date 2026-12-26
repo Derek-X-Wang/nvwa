@@ -247,11 +247,26 @@ function auditDisplay(track,states,scene) {
       audit.maxAnchorQuantization=Math.max(audit.maxAnchorQuantization,quantizationAnchorError);
     }
   }
+  for(const target of [1.13729,2.333]) {
+    const positions=reconstruct(track.samples,track.targets,track.stride,target);
+    const {report,quantizationAnchorError}=inspectDisplay(scene,positions,target);
+    audit.states++;audit.minGap=Math.min(audit.minGap,report.minimum);
+    audit.minJ=Math.min(audit.minJ,...report.bodies.map(b=>b.minJ));
+    audit.volumeErrors=audit.volumeErrors.map((v,j)=>Math.max(v,Math.abs(report.bodies[j].volumeError)));
+    audit.maxAnchorQuantization=Math.max(audit.maxAnchorQuantization,quantizationAnchorError);
+  }
   const continuous=continuousVolume(scene,track);
   const reverseTargets=[1,1.137,2.333,3,2.333,1.137,1];
   const checks=reverseTargets.map(t=>checksum(reconstruct(track.samples,track.targets,track.stride,t)));
   assert.equal(checks[0],checks[6]);assert.equal(checks[1],checks[5]);assert.equal(checks[2],checks[4]);
   return {audit,continuous,reversal:true};
+}
+
+function browserPreflightTrack() {
+  const scene=newScene('pair',GEOMETRY), x=points(scene);
+  const track=pack([{target:1,x,padding:0},{target:3,x,padding:0}],scene);
+  return {samples:track.samples,metadata:{physics:PHYSICS_REF,targets:track.targets,stride:track.stride,
+    mesh:scene.bodies.map(b=>({count:b.x.length,triangles:b.surface.flat()}))}};
 }
 
 function buildTrack() {
@@ -273,4 +288,4 @@ function buildTrack() {
   }
 }
 
-module.exports={buildTrack,PHYSICS_REF,FRACTIONS};
+module.exports={buildTrack,browserPreflightTrack,PHYSICS_REF,FRACTIONS};

@@ -1,11 +1,13 @@
 'use strict';
 
-const {buildTrack}=require('./track.cjs');
+const {buildTrack,browserPreflightTrack}=require('./track.cjs');
 const {assertPin,makeHtml}=require('./bundle.cjs');
 const {browserCheck}=require('./browser-check.cjs');
 
 async function main(){
   assertPin();
+  const preflight=browserPreflightTrack();
+  await browserCheck(makeHtml(preflight),preflight,true);
   const track=buildTrack(),bundle=makeHtml(track);
   console.log('IN_MEMORY_PACKAGE',JSON.stringify({bytes:bundle.bytes,trackSha256:bundle.metadata.trackSha256,physics:bundle.metadata.physics,filesExported:0}));
   await browserCheck(bundle,track);

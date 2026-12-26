@@ -11,7 +11,7 @@ const {reconstruct,checksum}=require('./reconstruct.js');
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
-async function browserCheck(bundle,track) {
+async function browserCheck(bundle,track,preflight=false) {
   const chrome=['/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>fs.existsSync(p));
   assert.ok(chrome,'No preinstalled Chromium browser on the standard runner');
   const profile=fs.mkdtempSync(path.join(fs.existsSync('/dev/shm')?'/dev/shm':os.tmpdir(),'wall-slider-'));
@@ -75,6 +75,7 @@ async function browserCheck(bundle,track) {
     stage='initial';
     assert.equal(initial.status.size,1);assert.equal(initial.status.view,'45');assert.equal(initial.status.checksum,want(1));
     assert.ok(initial.status.firstVisibleMs<3000,JSON.stringify({gate:'offline first visible',ms:initial.status.firstVisibleMs}));
+    assert.ok(initial.status.visibleSamples.lower>10&&initial.status.visibleSamples.upper>10,JSON.stringify({gate:'visible solids',counts:initial.status.visibleSamples}));
     stage='arbitrary stop and side';
     const mid=await setSize(2.333),side=await evaluate("(()=>{document.getElementById('side').click();return {...window.wallSliderPlayback};})()");
     assert.equal(side.view,'side');assert.deepEqual(side.camera,[0,1,0]);assert.equal(side.checksum,mid.checksum);
@@ -91,9 +92,9 @@ async function browserCheck(bundle,track) {
     assert.equal(reload.status.size,1);assert.equal(reload.status.view,'45');assert.equal(reload.status.checksum,initial.status.checksum);
     assert.ok(reload.status.firstVisibleMs<3000);
     assert.equal(externalRequests,0);
-    console.log('BROWSER_PASS',JSON.stringify({browser:version.product,firstVisibleMs:initial.status.firstVisibleMs,
+    console.log(preflight?'BROWSER_PREFLIGHT':'BROWSER_PASS',JSON.stringify({browser:version.product,firstVisibleMs:initial.status.firstVisibleMs,
       firstDrawMs:initial.status.firstDrawMs,reloadFirstVisibleMs:reload.status.firstVisibleMs,bytes:bundle.bytes,
-      stopped:stopped.size,oddStop:odd.size,peak:high.size,reverse:true,reload:true,pureSide:true,externalRequests}));
+      visibleSamples:initial.status.visibleSamples,stopped:stopped.size,oddStop:odd.size,peak:high.size,reverse:true,reload:true,pureSide:true,externalRequests}));
   } catch(error) {
     console.error('BROWSER_FAILURE',JSON.stringify({stage,reason:String(error)}));
     throw Error('Hosted browser check at '+stage+': '+error.message+' '+stderr);
