@@ -1,0 +1,47 @@
+name: S1007 frozen shoulder witness
+on:
+  push:
+    branches: [brain/nvwa-s1007-shoulder]
+    paths: [experiments/s1007-shoulder/**, .github/workflows/s1007-shoulder.yml]
+permissions:
+  contents: read
+jobs:
+  numeric:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1007-shoulder' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+          sparse-checkout: experiments/s1007-shoulder
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: e535380b4483f3405c20edf73372c7813c22afca
+          path: player
+          persist-credentials: false
+          sparse-checkout: experiments/s992-grow-player
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5bd590edc5f60d742788e247836d4148d56fbbd3
+          path: physics
+          persist-credentials: false
+          sparse-checkout: experiments/s992-grow
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6ea5ba96c9600b7af8ddc610040915a1d09c6411
+          path: pinned
+          fetch-depth: 8
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/s939-cloth-touch
+            experiments/s955-doll
+            experiments/s974-sleeve
+            experiments/s974-fuller
+            experiments/s974-fuller-motion
+            experiments/s985-fuller-size
+            experiments/s987-rib-neck
+            experiments/s987-auto-grade
+      - name: Reproduce full frozen partial trajectory and inspect shoulder witness
+        run: node source/experiments/s1007-shoulder/check.js player physics pinned
