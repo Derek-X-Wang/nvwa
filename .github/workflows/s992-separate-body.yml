@@ -1,0 +1,43 @@
+name: S992 independent body controls (body only)
+on:
+  push:
+    branches: [brain/nvwa-s992-separate-body]
+permissions:
+  contents: read
+jobs:
+  numeric:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s992-separate-body' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          fetch-depth: 10
+          persist-credentials: false
+          sparse-checkout: experiments/s992-separate-body
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6ea5ba96c9600b7af8ddc610040915a1d09c6411
+          path: pinned
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/s939-cloth-touch
+            experiments/s955-doll
+            experiments/s974-sleeve
+            experiments/s974-fuller
+            experiments/s974-fuller-motion
+            experiments/s985-fuller-size
+            experiments/s987-rib-neck
+            experiments/s987-auto-grade
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5bd590edc5f60d742788e247836d4148d56fbbd3
+          path: policy
+          persist-credentials: false
+          sparse-checkout: experiments/s992-grow
+      - name: Verify source syntax
+        run: |
+          for file in source/experiments/s992-separate-body/*.js; do node --check "$file"; done
+      - name: Run body-only control check
+        run: node source/experiments/s992-separate-body/check.js "$GITHUB_WORKSPACE/pinned" "$GITHUB_WORKSPACE/policy"
