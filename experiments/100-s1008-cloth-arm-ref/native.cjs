@@ -38,12 +38,13 @@ const loadPlayer=root=>load(path.join(root,'experiments/98-s1008-cloth-player/bu
   ['main().catch(error=>{console.error(error);process.exitCode=1;});\n','module.exports={pack,makePage,auditPage,expected,synthetic,setRoots:roots=>{ROOTS=roots;}};']]);
 // Same browser check and limits; only where Chrome and the temporary folder
 // are, and that Chrome draws through the Mac's own Metal, never in software.
-const loadBrowser=root=>load(path.join(root,'experiments/98-s1008-cloth-player/browser-check.cjs'),[
+const browserEdits=[
   ["['/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser']","['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']"],
   ["  assert.equal(fs.statfsSync('/dev/shm').type,0x01021994,'/dev/shm is not in memory');\n",''],
   ["fs.mkdtempSync('/dev/shm/cloth-player-')","fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'cloth-player-'))"],
   ["'--use-angle=swiftshader',\n    '--enable-unsafe-swiftshader',","'--use-angle=metal',\n    '--disable-software-rasterizer',"],
-  ["'--no-first-run',","'--no-first-run','--use-mock-keychain',"]]).browserCheck;
+  ["'--no-first-run',","'--no-first-run','--use-mock-keychain',"]];
+const loadBrowser=root=>load(path.join(root,'experiments/98-s1008-cloth-player/browser-check.cjs'),browserEdits).browserCheck;
 const proofEdits=hosted=>[
   // Hand over what main() already holds instead of exiting, as the player does.
   [`  if(firstFailing)process.exitCode=1;
@@ -186,5 +187,5 @@ async function main() {
   if(hosted)await loadBrowser(roots.player)(page,meta,player.expected(page,packed.layout),'MAC_PLAYER');
   else{fs.writeFileSync(output,page,{flag:'wx',mode:0o600});console.log('WRITTEN',output);}
 }
-module.exports={PINS,loadPlayer,loadBrowser,proofEdits,seam,samePhysicalTerms,compareUbuntu,checkGuards,plain};
+module.exports={PINS,loadPlayer,loadBrowser,browserEdits,proofEdits,seam,samePhysicalTerms,compareUbuntu,checkGuards,plain};
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1;});
