@@ -21,10 +21,17 @@ function volumeGeometry(body, points = body.x) {
 
 function bodyGeometry(body) {
   const rest = volumeGeometry(body, body.rest), current = volumeGeometry(body);
-  const height = Math.max(...body.rest.map(p => p[0]))-Math.min(...body.rest.map(p => p[0]));
+  const restBottom = Math.min(...body.rest.map(p=>p[0])), restCrown = Math.max(...body.rest.map(p=>p[0]));
+  const bottom = Math.min(...body.x.map(p=>p[0])), crown = Math.max(...body.x.map(p=>p[0]));
+  const depth = Math.max(...body.x.map(p=>p[2])), restDepth = Math.max(...body.rest.map(p=>p[2]));
+  const height = restCrown-restBottom;
+  const massLift = body.x.reduce((sum,p,i)=>sum+body.mass[i]*(p[0]-body.rest[i][0]),0)/body.volume;
   return {restVolume: rest.volume, actualVolume: current.volume, volumeRatio: current.volume/rest.volume,
     restHeight: height, restCentroid: rest.centroid, volumeCentroid: current.centroid,
-    centroidRise: current.centroid[0]-rest.centroid[0], centroidRiseFraction: (current.centroid[0]-rest.centroid[0])/height};
+    centroidRise: current.centroid[0]-rest.centroid[0], centroidRiseFraction: (current.centroid[0]-rest.centroid[0])/height,
+    massLift, massLiftFraction: massLift/height, bottomRise:bottom-restBottom,
+    bottomMinusCentroid:bottom-restBottom-massLift, crownRise:crown-restCrown, crownRiseFraction:(crown-restCrown)/height,
+    depth, restDepth, depthGainFraction:depth/restDepth-1, heightRetained:(crown-bottom)/height};
 }
 
 function faceData(body, points) {
@@ -64,7 +71,7 @@ function surfacePatch(lower, upper) {
   const lf = faceData(lower,lower.x).filter(f => f.normal[0] > 1e-10);
   const rf = faceData(upper,upper.x);
   const fractions = new Map();
-  let area = 0, projected = 0;
+  let area = 0, projected = 0, upperProjected = 0;
   for (let j = 0; j < rf.length; j++) {
     const b = rf[j];
     if (b.normal[0] >= -1e-10) continue;
@@ -81,6 +88,7 @@ function surfacePatch(lower, upper) {
       if (overlap.length >= 3) near += projectedArea(overlap);
     }
     const whole = b.area*Math.abs(b.normal[0]);
+    upperProjected += whole;
     // Cap union area at the face area in case a folded directional envelope
     // contributes multiple lower faces at the same projection.
     const fraction = Math.min(1,near/whole);
@@ -90,7 +98,7 @@ function surfacePatch(lower, upper) {
       area += fraction*b.area;
     }
   }
-  return {fractions, area, projected};
+  return {fractions, area, projected, upperProjected};
 }
 
 function patchShape(body, points, fractions) {
@@ -161,7 +169,11 @@ function compareSurfaces(on, off) {
   const patch = surfacePatch(lower,upper);
   const contact = patchShape(upper,upper.x,patch.fractions);
   const uncontacted = patchShape(upper,free.x,patch.fractions);
+  const rest = patchShape(upper,upper.rest,patch.fractions);
   const cap = bulge(upper,free,patch.fractions);
+  const geometry = bodyGeometry(upper), offGeometry = bodyGeometry(free);
+  const projectedFraction = patch.upperProjected ? patch.projected/patch.upperProjected : 0;
+  const sagReduction = contact&&rest&&rest.planeRms>0 ? 1-contact.planeRms/rest.planeRms : null;
   // At least two shared edges to measure actual curvature. Compare the same
   // material region to the matched contact-off sample; require measurable
   // reductions in both local bending and normal dispersion.
@@ -169,10 +181,16 @@ function compareSurfaces(on, off) {
     uncontacted.normalRmsRadians > 1e-4 && uncontacted.dihedralRmsRadians > 1e-4 &&
     contact.normalRmsRadians < .99*uncontacted.normalRmsRadians &&
     contact.dihedralRmsRadians < .99*uncontacted.dihedralRmsRadians);
-  const outwardUpward = !!(cap && cap.meanOutward > 1e-4*cap.depth &&
-    cap.meanUpward > 1e-4*cap.height && cap.bothAreaFraction > 0);
+  const outwardUpward = upper.backing ? geometry.depth-offGeometry.depth>1e-4*geometry.restDepth &&
+    geometry.crownRise-offGeometry.crownRise>1e-4*geometry.restHeight :
+    !!(cap && cap.meanOutward > 1e-4*cap.depth && cap.meanUpward > 1e-4*cap.height && cap.bothAreaFraction > 0);
   return {nearGap: NEAR_GAP, patchArea: patch.area, projectedArea: patch.projected,
-    contact, uncontacted, cap, gates: {flatten, outwardUpward}};
+    upperProjectedArea:patch.upperProjected, projectedFraction, sagReduction, contact, uncontacted, rest, cap,
+    shape:{depthGainFraction:geometry.depthGainFraction,crownRiseFraction:geometry.crownRiseFraction,
+      heightRetained:geometry.heightRetained,bottomMinusCentroid:geometry.bottomMinusCentroid},
+    visualGuides:{patch:projectedFraction>=.1,sag:sagReduction!==null&&sagReduction>=.5,
+      depth:geometry.depthGainFraction>=.05,crown:geometry.crownRiseFraction>=.15,height:geometry.heightRetained>=.75},
+    gates: {flatten, outwardUpward}};
 }
 
 module.exports = {bodyGeometry, volumeGeometry, compareSurfaces, patchShape, surfacePatch};

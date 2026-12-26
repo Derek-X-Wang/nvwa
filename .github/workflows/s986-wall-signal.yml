@@ -11,7 +11,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  reference:
+  candidate:
     if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s986-wall-signal' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -22,7 +22,7 @@ jobs:
           sparse-checkout: |
             experiments/90-s985-wall-lift
             experiments/91-s986-wall-signal
-      - name: Check synthetic comparison and numerical measurements
+      - name: Check Astra minimal paired continuation
         shell: bash
         run: |
           set -euo pipefail
@@ -31,5 +31,6 @@ jobs:
           node --version
           node --check experiments/91-s986-wall-signal/geometry.cjs
           node --check experiments/91-s986-wall-signal/metrics.cjs
+          node --check experiments/91-s986-wall-signal/attached-step.cjs
           node --check experiments/91-s986-wall-signal/check.cjs
-          node experiments/91-s986-wall-signal/check.cjs reference
+          node experiments/91-s986-wall-signal/check.cjs candidate

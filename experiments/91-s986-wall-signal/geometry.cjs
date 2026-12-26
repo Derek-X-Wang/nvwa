@@ -47,7 +47,19 @@ function makeDome(side, spec, cells) {
   }
   const surface = [...faces.values()].filter(f => f.count === 1).map(f => f.face);
   const volume = tets.reduce((sum, t) => sum + t.volume, 0);
-  const anchors = rest.map((p, i) => p[2] === 0 ? i : -1).filter(i => i >= 0);
+  const backing = rest.map((p, i) => p[2] === 0 ? i : -1).filter(i => i >= 0);
+  const backingSet = new Set(backing);
+  const anchors = side < 0 ? backing.filter(i => {
+    const p = rest[i];
+    return Math.hypot((p[0]-center)/axes[0]+.45,p[1]/axes[1]) <= .36;
+  }) : [];
+  const areaWeights = rest.map(() => 0);
+  for (const face of surface) {
+    if (!face.every(i => backingSet.has(i))) continue;
+    const [a,b,c] = face.map(i => rest[i]);
+    const area = norm(cross(sub(b,a),sub(c,a)))/2;
+    for (const i of face) areaWeights[i] += area/3;
+  }
   const pole = [rest.reduce((a,p,i) => p[0] < rest[a][0] ? i : a, 0), rest.reduce((a,p,i) => p[0] > rest[a][0] ? i : a, 0)];
   const selfPairs = [];
   for (let i = 0; i < surface.length; i++) for (let j = i+1; j < surface.length; j++) {
@@ -55,19 +67,20 @@ function makeDome(side, spec, cells) {
   }
   const fixed = new Set(anchors);
   return {side, rest, tets, surface, selfPairs, mass, inv: mass.map((m,i) => fixed.has(i) ? 0 : 1/m),
-    anchors, pole, volume, growth: 1, center: [center,0,0], surfaceCount: new Set(surface.flat()).size,
+    anchors, backing, backingSet, areaWeights, springPerArea: side > 0 ? spec.springPerArea : 0,
+    pole, volume, growth: 1, center: [center,0,0], surfaceCount: new Set(surface.flat()).size,
     x: rest.map(p => [...p]), v: rest.map(zero)};
 }
 
 function domeAdmission(body, spec, cells) {
   const {axes, center} = spec;
-  const fixed = new Set(body.anchors), rim = new Set(), edgeCounts = new Map();
+  const fixed = new Set(body.anchors), backing = body.backingSet, rim = new Set(), edgeCounts = new Map();
   let backingArea = 0, curvedArea = 0;
   for (const face of body.surface) {
     const [a,b,c] = face.map(i => body.rest[i]);
     const area = norm(cross(sub(b,a), sub(c,a)))/2;
     assert.ok(area > 0);
-    if (face.every(i => fixed.has(i))) backingArea += area;
+    if (face.every(i => backing.has(i))) backingArea += area;
     else {
       curvedArea += area;
       for (const i of face) rim.add(i);
@@ -79,15 +92,20 @@ function domeAdmission(body, spec, cells) {
   }
   const radiusSquared = p => ((p[0]-center)/axes[0])**2 + (p[1]/axes[1])**2 + (p[2]/axes[2])**2;
   const maxCurvedRadiusError = Math.max(...[...rim].map(i => Math.abs(radiusSquared(body.rest[i])-1)));
-  assert.equal(fixed.size, (cells+1)**2);
-  assert.ok(body.rest.every((p,i) => p[2] >= 0 && (fixed.has(i) === (p[2] === 0)) && (body.inv[i] === 0) === fixed.has(i)));
-  assert.ok([...fixed].every(i => radiusSquared(body.rest[i]) <= 1+1e-12));
+  assert.equal(backing.size, (cells+1)**2);
+  assert.ok(body.rest.every((p,i) => p[2] >= 0 && (backing.has(i) === (p[2] === 0)) && (body.inv[i] === 0) === fixed.has(i)));
+  assert.ok([...backing].every(i => radiusSquared(body.rest[i]) <= 1+1e-12 && body.areaWeights[i]>0));
+  const fixedArea = [...fixed].reduce((sum,i) => sum+body.areaWeights[i],0);
+  if (body.side < 0) assert.ok(fixed.size>=3 && fixed.size<backing.size && [...fixed].every(i=>body.rest[i][0]<center));
+  else assert.ok(fixed.size===0 && Number.isFinite(body.springPerArea) && body.springPerArea>0);
+  assert.ok(Math.abs(body.areaWeights.reduce((sum,a)=>sum+a,0)-backingArea)<1e-10*backingArea);
   assert.ok(backingArea > 0 && curvedArea > 0 && maxCurvedRadiusError < 1e-12);
   assert.ok([...edgeCounts.values()].every(n => n === 2), 'Open surface');
   assert.ok(body.tets.every(t => t.volume > 0));
   assert.ok(Math.abs(body.mass.reduce((sum,m) => sum+m,0)-body.volume) < 1e-10*body.volume);
   return {nodes: body.rest.length, tetrahedra: body.tets.length, faces: body.surface.length,
-    fixed: fixed.size, backingArea, curvedArea, maxCurvedRadiusError, restVolume: body.volume,
+    fixed: fixed.size, backingNodes: backing.size, fixedArea, backingArea, springPerArea: body.springPerArea,
+    curvedArea, maxCurvedRadiusError, restVolume: body.volume,
     analyticVolume: 2*Math.PI*axes[0]*axes[1]*axes[2]/3};
 }
 

@@ -5,17 +5,33 @@ const {H, SWEEPS, N, makeBody, step, measure, validate, tetReport, strictCross, 
 const {STEPS, LIMIT, TOTAL} = require('../90-s985-wall-lift/check.cjs');
 const {newScene, domeAdmission} = require('./geometry.cjs');
 const {bodyGeometry, compareSurfaces, patchShape} = require('./metrics.cjs');
+const {stepAttached,measureAttached} = require('./attached-step.cjs');
 
 const HOLD_END = STEPS.ramp+STEPS.hold;
 const NEW_LIMIT = {peak: 3, centroidRiseFraction: .25};
 const smooth = t => t*t*(3-2*t);
 const log = (label,data) => console.log(label,JSON.stringify(data));
+const CANDIDATE_STEPS={ramp:300,hold:180,release:300,settle:360,window:30};
+const KNOTS=[[0,1],[120,1.8],[180,2.2],[240,2.6],[300,3]];
+const GEOMETRY={cells:6,lower:{axes:[1,1.05,.85],center:-1.03},upper:{axes:[.65,.75,.60],center:.65,springPerArea:5}};
 
 function growthAt(tick,peak) {
   if (tick <= STEPS.ramp) return 1+(peak-1)*smooth(tick/STEPS.ramp);
   if (tick <= HOLD_END) return peak;
   if (tick <= HOLD_END+STEPS.release) return 1+(peak-1)*(1-smooth((tick-HOLD_END)/STEPS.release));
   return 1;
+}
+
+function continuation(tick) {
+  const {ramp,hold,release}=CANDIDATE_STEPS;
+  if (tick>ramp+hold+release) return 1;
+  if (tick>ramp+hold) tick=release-(tick-ramp-hold);
+  else if (tick>ramp) return 3;
+  for (let i=1;i<KNOTS.length;i++) {
+    const [a,lo]=KNOTS[i-1], [b,hi]=KNOTS[i];
+    if (tick<=b) return lo+(hi-lo)*smooth((tick-a)/(b-a));
+  }
+  throw Error('Invalid continuation tick '+tick);
 }
 
 function close(a,b,tolerance=1e-8) {
@@ -74,18 +90,23 @@ function captureHold(scene) {
 
 function run(peak,mode,geometry) {
   const scene = newScene(mode,geometry), contact = mode==='pair';
-  const initial = measure(scene);
+  const steps=geometry?CANDIDATE_STEPS:STEPS;
+  const holdEndTick=steps.ramp+steps.hold, total=geometry?steps.ramp+steps.hold+steps.release+steps.settle:TOTAL;
+  const targetAt=geometry?continuation:tick=>growthAt(tick,peak);
+  const initial = geometry?measureAttached(scene):measure(scene);
   validate(initial,true);
-  assert.ok(initial.minimum>.02,'Insufficient initial body gap');
+  assert.ok(initial.minimum>.02,'Insufficient initial body gap '+initial.minimum);
   const admission = geometry ? scene.bodies.map((b,i)=>domeAdmission(b,i===0?geometry.lower:geometry.upper,geometry.cells)) : null;
   const coverage = {states:0,minGap:Infinity,cross:0,self:0,minJ:Infinity,volume:[0,0],wall:Infinity,anchor:0,
-    peakLift:0,peakVolumeCentroidRiseFraction:0,maxUpperOffResidual:0,contactStates:0,actualVolumeRatio:[1,1]};
+    peakLift:0,peakVolumeCentroidRiseFraction:0,peakMassLiftFraction:0,peakMassLiftAt:null,
+    maxUpperOffResidual:0,contactStates:0,actualVolumeRatio:[1,1],backingError:0};
   let drift = 0, holdSpeed = 0, holdStart, holdEnd, holdMinLift = Infinity, held = null, heldScene = null, failed = null;
-  let holdMinRiseFraction = Infinity, holdMinVolumeRatio = Infinity, holdMaxVolumeRatio = -Infinity;
+  let holdMinRiseFraction = Infinity, holdMinMassLiftFraction=Infinity, holdMinVolumeRatio = Infinity, holdMaxVolumeRatio = -Infinity;
+  let lastSafe=null;
 
   function save(r,tick) {
     validate(r,contact);
-    assert.equal(r.bodies[0].growth,growthAt(tick,peak));
+    assert.equal(r.bodies[0].growth,targetAt(tick));
     assert.equal(r.bodies[1].growth,1);
     const actual = scene.bodies.map(bodyGeometry);
     actual.forEach((v,i)=>close(v.volumeRatio/(r.bodies[i].growth)-1,r.bodies[i].volumeError,1e-10));
@@ -99,6 +120,11 @@ function run(peak,mode,geometry) {
     coverage.wall = Math.min(coverage.wall,...r.bodies.map(b=>b.wallGap));
     coverage.anchor = Math.max(coverage.anchor,...r.bodies.map(b=>b.anchorError));
     coverage.peakLift = Math.max(coverage.peakLift,r.bodies[1].lift);
+    if (actual[1].massLiftFraction>coverage.peakMassLiftFraction) {
+      coverage.peakMassLiftFraction=actual[1].massLiftFraction;
+      coverage.peakMassLiftAt={tick,target:targetAt(tick),actualVolumeRatio:actual[0].volumeRatio};
+    }
+    coverage.backingError=Math.max(coverage.backingError,...r.bodies.map(b=>b.backingError||0));
     coverage.peakVolumeCentroidRiseFraction = Math.max(coverage.peakVolumeCentroidRiseFraction,actual[1].centroidRiseFraction);
     coverage.maxUpperOffResidual = Math.max(coverage.maxUpperOffResidual,r.bodies[1].residual);
     if (r.contacts>0) coverage.contactStates++;
@@ -106,19 +132,24 @@ function run(peak,mode,geometry) {
     assert.ok(scene.lastLoads.every((l,j)=>l.contact.every(f=>scene.bodies[j].side*f[0]>=-1e-12)&&l.wall.every(f=>f[2]>=0)));
     assert.ok(Math.abs(contactLoads[0]+contactLoads[1])<1e-8*Math.max(1,Math.abs(contactLoads[1])));
     if (!contact) assert.equal(contactLoads[1],0);
-    if (tick===HOLD_END-STEPS.window) holdStart=scene.bodies.map(b=>b.x.map(p=>[...p]));
-    if (tick>HOLD_END-STEPS.window && tick<=HOLD_END) {
+    lastSafe={tick,target:targetAt(tick),gap:r.minimum,bodies:r.bodies.map((b,i)=>({...b,...actual[i]}))};
+    if (geometry&&(KNOTS.some(([t])=>t===tick)||KNOTS.some(([t])=>holdEndTick+steps.release-t===tick))) {
+      log('CHECKPOINT',{mode,...lastSafe});
+    }
+    if (tick===holdEndTick-steps.window) holdStart=scene.bodies.map(b=>b.x.map(p=>[...p]));
+    if (tick>holdEndTick-steps.window && tick<=holdEndTick) {
       for (let j=0;j<2;j++) for (let i=0;i<scene.bodies[j].x.length;i++) drift=Math.max(drift,norm(sub(scene.bodies[j].x[i],holdStart[j][i])));
       holdSpeed=Math.max(holdSpeed,...r.bodies.map(b=>b.speed));
       holdMinLift=Math.min(holdMinLift,r.bodies[1].lift);
       holdMinRiseFraction=Math.min(holdMinRiseFraction,actual[1].centroidRiseFraction);
+      holdMinMassLiftFraction=Math.min(holdMinMassLiftFraction,actual[1].massLiftFraction);
       holdMinVolumeRatio=Math.min(holdMinVolumeRatio,actual[0].volumeRatio);
       holdMaxVolumeRatio=Math.max(holdMaxVolumeRatio,actual[0].volumeRatio);
     }
-    if (tick===HOLD_END) {
+    if (tick===holdEndTick) {
       held={...r,bodies:r.bodies.map((b,i)=>({...b,...actual[i]}))};
       heldScene=captureHold(scene);
-      holdEnd={drift,maxSpeed:holdSpeed,minLift:holdMinLift,minCentroidRiseFraction:holdMinRiseFraction,
+      holdEnd={drift,maxSpeed:holdSpeed,minLift:holdMinLift,minCentroidRiseFraction:holdMinRiseFraction,minMassLiftFraction:holdMinMassLiftFraction,
         minActualVolumeRatio:holdMinVolumeRatio,maxActualVolumeRatio:holdMaxVolumeRatio,upperContactLoad:contactLoads[1]};
       // Emit immediately so a failed release or runner budget still retains the signal.
       log('HELD',{peak,mode,hold:holdEnd,bodies:held.bodies,contacts:r.contacts,nearSpan:r.nearSpan});
@@ -128,23 +159,24 @@ function run(peak,mode,geometry) {
   let last=initial, lastActual=scene.bodies.map(bodyGeometry);
   try {
     save(last,0);
-    for (let tick=1;tick<=TOTAL;tick++) {
-      const target=growthAt(tick,peak);
-      try { last=step(scene,target); save(last,tick); }
+    for (let tick=1;tick<=total;tick++) {
+      const target=targetAt(tick);
+      try { last=geometry?stepAttached(scene,target):step(scene,target); save(last,tick); }
       catch (error) { failed={tick,seconds:tick*H,target,reason:String(error)}; break; }
     }
     lastActual=scene.bodies.map(bodyGeometry);
   } catch (error) { failed={tick:0,reason:String(error)}; }
-  const gates={complete:!failed&&coverage.states===TOTAL+1,
+  const gates={complete:!failed&&coverage.states===total+1,
     settled:!!holdEnd&&holdEnd.drift<=LIMIT.drift&&holdEnd.maxSpeed<=LIMIT.speed,
     recovery:!failed&&last.bodies.every(b=>b.residual<LIMIT.residual&&b.speed<=LIMIT.speed),
     lift:!!held&&(contact?holdEnd.minLift>=LIMIT.lift&&held.contacts>0&&holdEnd.upperContactLoad>0:coverage.maxUpperOffResidual<=LIMIT.offLift),
     separated:!failed&&last.minimum>.02&&last.contacts===0&&last.bodies[0].growth===1};
   if (geometry) {
     gates.actualGrowth=!!holdEnd&&peak===NEW_LIMIT.peak&&holdMinVolumeRatio>peak*(1-LIMIT.volume)&&holdMaxVolumeRatio<peak*(1+LIMIT.volume);
-    gates.centroidRise=!!holdEnd&&(contact?holdMinRiseFraction>=NEW_LIMIT.centroidRiseFraction:coverage.maxUpperOffResidual<=LIMIT.offLift);
+    gates.centroidRise=!!holdEnd&&(contact?holdMinMassLiftFraction>=NEW_LIMIT.centroidRiseFraction:coverage.maxUpperOffResidual<=LIMIT.offLift);
+    gates.backing=coverage.backingError===0;
   }
-  const report={peak,mode,admission,initialGap:initial.minimum,gates,failed,coverage,checkedMinJ:scene.checkedMinJ,
+  const report={peak,mode,admission,initialGap:initial.minimum,gates,failed,firstUnmet:Object.keys(gates).find(gate=>!gates[gate])||null,lastSafe,coverage,checkedMinJ:scene.checkedMinJ,
     hold:holdEnd,held:held?.bodies,release:last.bodies.map((b,i)=>({...b,...lastActual[i]})),solverMs:scene.solverMs,metricsMs:scene.metricsMs};
   log('TRAJECTORY',report);
   return {report,heldScene};
@@ -175,11 +207,27 @@ function reference() {
   return result.pass;
 }
 
+function candidate() {
+  const scene=newScene('pair',GEOMETRY), initial=measureAttached(scene);
+  const admission=scene.bodies.map((b,i)=>domeAdmission(b,i===0?GEOMETRY.lower:GEOMETRY.upper,GEOMETRY.cells));
+  close(initial.minimum,.03,1e-10);
+  validate(initial,true);
+  const upper=scene.bodies[1], index=upper.backing[0];
+  upper.x[index][2]=.01;
+  assert.throws(()=>measureAttached(scene),/Backing left wall/);
+  log('CANDIDATE',{geometry:GEOMETRY,admission,steps:CANDIDATE_STEPS,knots:KNOTS,initialGap:initial.minimum});
+  const result=pair(3,GEOMETRY);
+  const firstUnmet=result.on.failed||result.on.firstUnmet||result.off.failed||result.off.firstUnmet||
+    (!result.matched?'matchedContact':null)||Object.keys(result.surfaces?.gates||{}).find(g=>!result.surfaces.gates[g])||null;
+  log('RESULT',{pass:result.pass,firstUnmet,source:'Astra minimal candidate',visualGuides:result.surfaces?.visualGuides});
+  return result.pass;
+}
+
 if (require.main===module) {
   controls();
   const [mode]=process.argv.slice(2);
-  if (process.argv.length!==3 || mode!=='reference') throw Error('Usage: node check.cjs reference');
-  if (!reference()) process.exitCode=1;
+  if (process.argv.length!==3 || !['reference','candidate'].includes(mode)) throw Error('Usage: node check.cjs reference|candidate');
+  if (!(mode==='reference'?reference():candidate())) process.exitCode=1;
 }
 
 module.exports={controls,pair,reference,NEW_LIMIT};
