@@ -2,6 +2,7 @@ name: S992 live garment size-change experiment
 on:
   push:
     branches: [brain/nvwa-s992-grow-build]
+    paths: [experiments/s992-grow/**]
 permissions:
   contents: read
 jobs:
