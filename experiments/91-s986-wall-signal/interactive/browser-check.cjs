@@ -18,8 +18,9 @@ async function browserCheck(bundle,track) {
   const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking',
     '--disable-sync','--no-first-run','--no-default-browser-check','--disable-component-update','--disable-extensions',
     '--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--window-size=1280,900',
-    `--user-data-dir=${profile}`,'--remote-debugging-pipe','about:blank'],{stdio:['ignore','ignore','pipe','pipe','pipe']});
-  const pending=new Map();let sequence=0,buffer='',stderr='',sessionId,externalRequests=0;
+    `--user-data-dir=${profile}`,'--remote-debugging-pipe','about:blank'],{detached:true,stdio:['ignore','ignore','pipe','pipe','pipe']});
+  const pending=new Map();let sequence=0,buffer='',stderr='',sessionId,externalRequests=0,stage='launch';
+  const exited=new Promise(resolve=>child.once('exit',resolve));
   child.stderr.on('data',data=>{stderr=(stderr+data.toString()).slice(-2000);});
   child.stdio[4].on('data',data=>{
     buffer+=data.toString();
@@ -63,6 +64,7 @@ async function browserCheck(bundle,track) {
   }
   try {
     const version=await call('Browser.getVersion');
+    stage='navigate';
     const {targetId}=await call('Target.createTarget',{url:'about:blank'});
     ({sessionId}=await call('Target.attachToTarget',{targetId,flatten:true}));
     await call('Page.enable',{},sessionId);await call('Network.enable',{},sessionId);
@@ -70,16 +72,20 @@ async function browserCheck(bundle,track) {
     await call('Page.bringToFront',{},sessionId);
     await call('Page.navigate',{url:'data:text/html;base64,'+Buffer.from(bundle.html).toString('base64')},sessionId);
     const initial=await ready();
+    stage='initial';
     assert.equal(initial.status.size,1);assert.equal(initial.status.view,'45');assert.equal(initial.status.checksum,want(1));
     assert.ok(initial.status.firstVisibleMs<3000,JSON.stringify({gate:'offline first visible',ms:initial.status.firstVisibleMs}));
+    stage='arbitrary stop and side';
     const mid=await setSize(2.333),side=await evaluate("(()=>{document.getElementById('side').click();return {...window.wallSliderPlayback};})()");
     assert.equal(side.view,'side');assert.deepEqual(side.camera,[0,1,0]);assert.equal(side.checksum,mid.checksum);
     await wait(250);
     const stopped=await evaluate('({...window.wallSliderPlayback})');
     assert.equal(stopped.size,2.333);assert.equal(stopped.checksum,mid.checksum);assert.equal(stopped.draws,side.draws);
+    stage='reverse';
     const high=await setSize(3),reverse=await setSize(2.333),rest=await setSize(1);
     assert.equal(reverse.checksum,mid.checksum);assert.equal(rest.checksum,initial.status.checksum);
     const odd=await setSize(1.13729);
+    stage='reload';
     await call('Page.reload',{ignoreCache:true},sessionId);
     const reload=await ready(initial.time);
     assert.equal(reload.status.size,1);assert.equal(reload.status.view,'45');assert.equal(reload.status.checksum,initial.status.checksum);
@@ -89,12 +95,17 @@ async function browserCheck(bundle,track) {
       firstDrawMs:initial.status.firstDrawMs,reloadFirstVisibleMs:reload.status.firstVisibleMs,bytes:bundle.bytes,
       stopped:stopped.size,oddStop:odd.size,peak:high.size,reverse:true,reload:true,pureSide:true,externalRequests}));
   } catch(error) {
-    throw Error('Hosted browser check: '+error.message+' '+stderr);
+    console.error('BROWSER_FAILURE',JSON.stringify({stage,reason:String(error)}));
+    throw Error('Hosted browser check at '+stage+': '+error.message+' '+stderr);
   } finally {
     for(const p of pending.values())clearTimeout(p.timer);
-    const exited=new Promise(resolve=>child.once('exit',resolve));
-    child.kill('SIGTERM');await Promise.race([exited,wait(2000)]);if(child.exitCode===null)child.kill('SIGKILL');
-    fs.rmSync(profile,{recursive:true,force:true});
+    // Kill the isolated browser process group, including profile-writing
+    // subprocesses, before removing its temporary in-memory profile.
+    try{process.kill(-child.pid,'SIGTERM');}catch(error){if(error.code!=='ESRCH')throw error;}
+    await Promise.race([exited,wait(2000)]);
+    try{process.kill(-child.pid,'SIGKILL');}catch(error){if(error.code!=='ESRCH')throw error;}
+    await wait(200);
+    fs.rmSync(profile,{recursive:true,force:true,maxRetries:8,retryDelay:150});
   }
 }
 
