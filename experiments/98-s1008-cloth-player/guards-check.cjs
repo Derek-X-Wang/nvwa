@@ -79,7 +79,9 @@ refused('a changed schedule',r=>{find(r,'PREREGISTERED').schedule.holdEnd=481;})
 refused('a wider gate limit',r=>{find(r,'PREREGISTERED').limits.recovery=.051;});
 refused('another source pin',r=>{find(r,'SOURCE').pins.cloth='0'.repeat(40);});
 refused('a missing row',r=>{r.splice(r.findIndex(([l])=>l==='ROW'),1);});
-refused('an extra result',r=>{r.push(['EXTRA',{}]);});
+refused('an extra row',r=>{r.push(['ROW',{arm:'moving',tick:1141}]);});
+// The exact check has always looked only at its seven kinds of line.
+test('an unknown kind of result refused by the private check',()=>assert.equal(problems([...fresh(),['EXTRA',{}]]).length,1));
 for(const gate of Object.keys(find(fresh(),'RESULT').gates))refused('gate '+gate,r=>{const x=find(r,'RESULT');x.gates[gate]=false;});
 test('a repeated row is refused',()=>assert.throws(()=>problems([...fresh(),fresh().find(([l])=>l==='ROW')]),/Repeated/));
 test('a different start checksum is reported, not called a match',()=>{
