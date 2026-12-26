@@ -176,9 +176,10 @@
         for (let k = 0; k < 3; k++) p[3 * v + k] += scale * normal[k];
       }
     }
+    return true;
   }
 
-  function projectSelfContacts(p, previous, mass, faces) {
+  function projectSelfContacts(p, previous, mass, faces, contacts) {
     // Sweep along x, rejecting boxes separated along y or z. Adjacent
     // triangles share material vertices and must be free to fold at that seam.
     const boxes = faces.map(face => {
@@ -201,7 +202,11 @@
         if (a0 === b0 || a0 === b1 || a0 === b2 ||
             a1 === b0 || a1 === b1 || a1 === b2 ||
             a2 === b0 || a2 === b1 || a2 === b2) continue;
-        projectTriangleContact(p, previous, mass, a.face, b.face);
+        if (projectTriangleContact(p, previous, mass, a.face, b.face)) {
+          contacts.total++;
+          const tail = index(GRID - 1, 0);
+          if (a0 === tail || a1 === tail || a2 === tail || b0 === tail || b1 === tail || b2 === tail) contacts.tail++;
+        }
       }
     }
   }
@@ -398,6 +403,7 @@
         this.targetLag = Math.max(this.targetLag, delta(grab.applied, grab.target));
       }
       const cotton = this.material === 'cotton';
+      if (this.mode === 'flat') this.selfContacts = { total: 0, tail: 0 };
       const stretch = cotton ? 0.002 + 0.035 * this.elasticity ** 2 : stretchAlpha(this.elasticity);
       for (const e of this.edges.values()) e.lambda = 0;
       for (const e of this.bends) e.lambda = 0;
@@ -447,7 +453,7 @@
             if (this.inverseMass[v]) projectCylinder(p, 3 * v);
           }
         } else if (iteration >= ITERATIONS - 3) {
-          projectSelfContacts(p, this.previous, this.inverseMass, this.faces);
+          projectSelfContacts(p, this.previous, this.inverseMass, this.faces, this.selfContacts);
         }
       }
       this.maxStep = 0;

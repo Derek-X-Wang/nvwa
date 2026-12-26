@@ -311,3 +311,77 @@ test('same input at original and doubled face density reports hosted CPU pair co
     assert.equal(result.worstSolid.triangles.crossing,0);
   }
 });
+
+// Observable release gate declared against a matched no-drag control. The
+// corner may still oscillate; it must have recovered most of its hanging
+// span within one second, without held or intersecting material.
+test('hanging lower-left returns down within one second of center release',t=>{
+  const cloth=new Cloth(), idle=new Cloth();
+  const camera=projection('flat');
+  const grabbed=index((GRID-1)/2,(GRID-1)/2), tail=index(GRID-1,0);
+  let origin, releaseCorner;
+  const samples=[], windows=[];
+  let windowContact=0, windowTailContact=0, peakUp=0, peakDown=0;
+  let maxReleaseStep=0;
+  const normalVelocity=(model,v)=>{
+    const incident=model.faces.filter(f=>f.includes(v));
+    const normal=incident.reduce((sum,f)=>{
+      const [a,b,c]=f.map(id=>point(model.positions,id));
+      return sum.map((x,i)=>x+cross(sub(b,a),sub(c,a))[i]);
+    },[0,0,0]);
+    const n=length(normal);
+    return n>1e-10?dot(point(model.velocities,v),normal)/n:0;
+  };
+  for(let i=0;i<240;i++){
+    if(i===60){
+      origin=point(cloth.positions,grabbed);
+      assert.ok(cloth.beginGrab('center',grabbed));
+    }
+    if(i>=60 && i<120){
+      const ramp=clamp((i-60)/48,0,1);
+      cloth.moveGrab('center',origin.map((p,k)=>p+ramp*(1.35*camera.right[k]-1.35*camera.up[k])));
+    }
+    if(i===120){
+      releaseCorner=point(cloth.positions,tail);
+      cloth.endGrab('center');
+    }
+    cloth.step();
+    idle.step();
+    if(cloth.tick>120){
+      windowContact+=cloth.selfContacts.total;
+      windowTailContact+=cloth.selfContacts.tail;
+      const vy=point(cloth.velocities,tail)[1];
+      peakUp=Math.max(peakUp,vy); peakDown=Math.min(peakDown,vy);
+      maxReleaseStep=Math.max(maxReleaseStep,cloth.maxStep);
+    }
+    if([60,120,121,128,135,150,180,210,240].includes(cloth.tick)){
+      const corner=point(cloth.positions,tail), control=point(idle.positions,tail);
+      const v=point(cloth.velocities,tail), idleV=point(idle.velocities,tail);
+      samples.push({tick:cloth.tick,secondsAfterRelease:(cloth.tick-120)*DT,
+        corner,control,verticalGap:corner[1]-control[1],displacement:length(sub(corner,control)),
+        movedSinceRelease:releaseCorner?length(sub(corner,releaseCorner)):null,
+        velocity:v,idleVelocity:idleV,normalVelocity:normalVelocity(cloth,tail),idleNormalVelocity:normalVelocity(idle,tail),
+        contacts:cloth.selfContacts.total,tailContacts:cloth.selfContacts.tail,
+        crossings:selfCrossings(cloth),grabs:cloth.grabs.size,releaseContacts:cloth.releaseContacts.size,
+        cornerMass:cloth.inverseMass[tail],gripMass:cloth.inverseMass[grabbed],
+        fixedVertices:Array.from(cloth.inverseMass).filter(m=>m===0).length,
+        cornerEdgeRatios:Array.from(cloth.edges.values()).filter(e=>e.a===tail||e.b===tail).map(e=>cloth.edgeRatio(e))});
+      windows.push({throughTick:cloth.tick,contactCorrections:windowContact,tailContactCorrections:windowTailContact,peakUp,peakDown});
+      windowContact=0; windowTailContact=0; peakUp=0; peakDown=0;
+    }
+  }
+  const last=samples.at(-1), previous=samples.find(s=>s.tick===210);
+  const criteria={height:0.075*SIDE,displacement:0.125*SIDE,lateSelfCrossings:0,
+    downward: last.corner[1]<previous.corner[1] || (Math.abs(last.verticalGap)<SPACING && Math.abs(last.velocity[1])<0.25)};
+  t.diagnostic(JSON.stringify({squareReleaseGate:{criteria,samples,windows,maxReleaseStep}}));
+  assert.ok(Math.abs(last.verticalGap)<=criteria.height,'corner height remains above/below recovery band');
+  assert.ok(last.displacement<=criteria.displacement,'corner remains contracted away from idle position');
+  assert.ok(criteria.downward,'corner must be falling back or already near its idle height with low vertical speed');
+  assert.ok(samples.filter(s=>s.tick>=150).every(s=>s.crossings===0));
+  assert.ok(windows.filter(w=>w.throughTick>180).every(w=>w.tailContactCorrections===0),'persistent tail contact after half a second');
+  assert.equal(last.grabs,0);
+  assert.equal(last.releaseContacts,0);
+  assert.equal(last.cornerMass,1);
+  assert.equal(last.gripMass,1);
+  assert.equal(last.fixedVertices,GRID);
+});
