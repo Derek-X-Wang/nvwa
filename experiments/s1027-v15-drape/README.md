@@ -99,3 +99,39 @@ hold drift/mean speed, plus physical moving-vs-static free-point displacement
 historical quiet thresholds (.01 max, .05 center and .16 mean speed). The first
 failure ends the only candidate, without a retry or alternative placement.
 Numbers are early diagnostic evidence, not appearance or fit acceptance.
+
+## Long swatch receipt (stopped at default settle)
+
+Exact source `80a703429aa23eb59a5861f84561416e26bf7f3a`, hosted run
+[52024225501](https://github.com/Derek-X-Wang/nvwa/actions/runs/52024225501).
+The run is red at the preregistered `default_settle` gate. All five checkouts
+were clean at the end. The four-step broadphase control was bit-identical to
+the original solver and recorded 63 successful fixed-triangle contacts.
+
+The actual one-candidate V15 placement has a 0.60 m width, 0.96 m length,
+30-degree tilt, and support at model Y=0.534855 m, Z=0.104797 m. The initial
+clearance measurement reached its capped 6.25 mm and all 693 cloth points
+were outside the closed body. Initial body/self crossings were zero and
+maximum edge ratio was 1.000000000000003. The first actual body-triangle
+projection was tick 54 (0.45 s), cloth points [92,112,113] against ordered
+body points [1795,1796,1812]. Top and body coordinates passed the one-way
+checks on every executed tick. Rest size was fixed.
+
+At tick 720 (six seconds) there were 43,270 successful body projections,
+including 4,564 in the last 60 steps; 21 cloth faces were within the contact
+band. The minimum measured gap at this endpoint was 2.25 mm. All 60 sampled
+settling states reported zero body and nonincident cloth self crossings, and
+the final closed-body inside count was zero. Maximum stretch was 1.035153.
+The settling loop took 31.7 s on the standard hosted CPU.
+
+| Last half-second quiet metric | Measured solver units | Gate |
+| --- | ---: | ---: |
+| Maximum point drift | 0.025486 (6.37 mm) | 0.01 (2.50 mm) |
+| Center drift | 0.005713 (1.43 mm) | 0.05 |
+| Maximum sampled mean speed | 0.013513 | 0.16 |
+
+The maximum drift gate failed, so the matched moving/static fork, three-second
+growth, post-growth hold and response were unreached (zero executed steps).
+The default mesh contact result is concrete; the growing-mesh drape result is
+missing. No additional candidate or visual trial was run. The earlier sportsuit
+intersection and shoulder/full-motion failure remain their original findings.
