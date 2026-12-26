@@ -1,0 +1,69 @@
+name: S1008 scalar comparison of the wall run
+on:
+  push:
+    branches: [brain/nvwa-s1008-cloth-scalar]
+    paths:
+      - 'experiments/99-s1008-cloth-scalar/*.cjs'
+      - '.github/workflows/s1008-cloth-scalar.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  ubuntu:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1008-cloth-scalar' }}
+    name: canonical scalars on Ubuntu x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      canonical: ${{ steps.probe.outputs.canonical }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+          sparse-checkout: experiments/99-s1008-cloth-scalar
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 4bbd5769fa4b6223fe72588575b2453b1732f18b
+          path: wall
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+            experiments/94-s992-graded-growth
+            experiments/96-s1008-wall-round
+      - id: probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in source/experiments/99-s1008-cloth-scalar/*.cjs; do node --check "$f"; done
+          node source/experiments/99-s1008-cloth-scalar/probe.cjs --ubuntu wall
+  mac:
+    needs: ubuntu
+    name: compare on Mac arm64
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+          sparse-checkout: experiments/99-s1008-cloth-scalar
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 4bbd5769fa4b6223fe72588575b2453b1732f18b
+          path: wall
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+            experiments/94-s992-graded-growth
+            experiments/96-s1008-wall-round
+      - shell: bash
+        env:
+          CANONICAL: ${{ needs.ubuntu.outputs.canonical }}
+        run: |
+          set -euo pipefail
+          node source/experiments/99-s1008-cloth-scalar/probe.cjs --mac wall
