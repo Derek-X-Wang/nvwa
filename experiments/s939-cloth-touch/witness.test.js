@@ -365,6 +365,7 @@ test('hanging lower-left returns down within one second of center release',t=>{
         crossings:selfCrossings(cloth),grabs:cloth.grabs.size,releaseContacts:cloth.releaseContacts.size,
         cornerMass:cloth.inverseMass[tail],gripMass:cloth.inverseMass[grabbed],
         fixedVertices:Array.from(cloth.inverseMass).filter(m=>m===0).length,
+        releaseDamping:cloth.releaseDamping?.remaining || 0,
         cornerEdgeRatios:Array.from(cloth.edges.values()).filter(e=>e.a===tail||e.b===tail).map(e=>cloth.edgeRatio(e))});
       windows.push({throughTick:cloth.tick,contactCorrections:windowContact,tailContactCorrections:windowTailContact,peakUp,peakDown});
       windowContact=0; windowTailContact=0; peakUp=0; peakDown=0;
@@ -384,4 +385,5 @@ test('hanging lower-left returns down within one second of center release',t=>{
   assert.equal(last.cornerMass,1);
   assert.equal(last.gripMass,1);
   assert.equal(last.fixedVertices,GRID);
+  assert.equal(last.releaseDamping,0);
 });
