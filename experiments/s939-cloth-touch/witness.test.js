@@ -5,10 +5,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
 const { solidFacet, occludedPolygons, visibleSegments } = require('./depth.js');
+const defaultCloth = require('./cloth.js');
 const {
   Cloth, GRID, SIDE, SPACING, DT, CYLINDER_RADIUS: R,
   CYLINDER_DRAW_HALF_LENGTH: H, index, point,
-} = require('./cloth.js');
+} = defaultCloth;
 const sub = (a, b) => a.map((x, i) => x - b[i]);
 const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
@@ -48,7 +49,7 @@ function minRadius(points) {
 }
 
 function cylinderGeometry(cloth) {
-  const world = Array.from({length: GRID*GRID}, (_,v) => point(cloth.positions,v));
+  const world = Array.from({length: cloth.positions.length/3}, (_,v) => point(cloth.positions,v));
   const measures = list => {
     const depths = list.map(points => Math.max(0,R-minRadius(points)));
     return { crossing: depths.filter(d=>d>1e-7).length, deepest: Math.max(...depths) };
@@ -153,7 +154,8 @@ function selfCrossings(cloth) {
   }
   return count;
 }
-function pull(mode, dx=1.35, dy=-1.35, material='stretch', elasticity=0.45) {
+function pull(mode, dx=1.35, dy=-1.35, material='stretch', elasticity=0.45, api=defaultCloth) {
+  const { Cloth, GRID, index }=api;
   const cloth=new Cloth({mode,material,elasticity});
   const camera=projection(mode);
   const grabbed=index((GRID-1)/2, (GRID-1)/2);
@@ -161,6 +163,7 @@ function pull(mode, dx=1.35, dy=-1.35, material='stretch', elasticity=0.45) {
   const samples=[];
   const started=performance.now();
   let maxStep=0, peakRatio=1, stepMs=0;
+  const stepTimes=[];
   const worstSolid=Object.fromEntries(['vertices','edges','triangles'].map(k=>[k,{crossing:0,deepest:0,tick:0}]));
   let origin, released;
   const times=[60,84,108,120,121,128,150,180,210,240];
@@ -179,7 +182,9 @@ function pull(mode, dx=1.35, dy=-1.35, material='stretch', elasticity=0.45) {
     }
     const start=performance.now();
     cloth.step();
-    stepMs+=performance.now()-start;
+    const duration=performance.now()-start;
+    stepMs+=duration;
+    stepTimes.push(duration);
     maxStep=Math.max(maxStep,cloth.maxStep); peakRatio=Math.max(peakRatio,cloth.metrics().maxRatio);
     const geometry=mode==='cylinder'?cylinderGeometry(cloth):null;
     if(geometry) for(const key of Object.keys(worstSolid)){
@@ -203,7 +208,11 @@ function pull(mode, dx=1.35, dy=-1.35, material='stretch', elasticity=0.45) {
       samples.push(sample);
     }
   }
-  return {mode,material,elasticity,dx,dy,grid:GRID,faces:cloth.faces.length,maxStep,peakRatio,steps:240,stepMs,elapsedMs:performance.now()-started,worstSolid:mode==='cylinder'?worstSolid:null,samples};
+  const pairs=stepTimes.filter((_,i)=>i%2===0).map((ms,i)=>ms+stepTimes[2*i+1]).sort((a,b)=>a-b);
+  const timing={pairMedianMs:pairs[Math.floor(pairs.length/2)],pairP95Ms:pairs[Math.floor(pairs.length*0.95)],
+    pairWorstMs:pairs.at(-1),pairsOver16_67:pairs.filter(ms=>ms>1000/60).length,pairs:pairs.length};
+  return {mode,material,elasticity,dx,dy,grid:GRID,vertices:GRID*GRID,faces:cloth.faces.length,edges:cloth.edges.size,
+    maxStep,peakRatio,steps:240,stepMs,timing,elapsedMs:performance.now()-started,worstSolid:mode==='cylinder'?worstSolid:null,samples};
 }
 
 test('finite-cylinder continuous mesh and opaque depth ordering witness', t=>{
@@ -276,5 +285,29 @@ test('cotton limits extension under the same center grab with real slack and ten
   for(const report of [stretch,cotton,firm,soft]){
     assert.equal(report.faces,2*(GRID-1)**2);
     assert.equal(report.samples.at(-1).releaseContacts,0);
+  }
+});
+
+test('same input at original and doubled face density reports hosted CPU pair cost',t=>{
+  const original=defaultCloth.withGrid(15);
+  const results=[];
+  for(const mode of ['flat','cylinder']){
+    for(const material of ['stretch','cotton']){
+      for(const api of [original,defaultCloth]){
+        const report=pull(mode,1.35,-1.35,material,0.45,api);
+        results.push({mode,material,grid:report.grid,vertices:report.vertices,faces:report.faces,edges:report.edges,
+          peakRatio:report.peakRatio,stepMs:report.stepMs,timing:report.timing,
+          peakSampleCrossings:mode==='flat'?Math.max(...report.samples.map(s=>s.crossings)):null,
+          worstSolid:report.worstSolid});
+      }
+    }
+  }
+  t.diagnostic(JSON.stringify({densityTiming:results}));
+  assert.equal(original.GRID,15);
+  assert.equal(defaultCloth.GRID,21);
+  assert.ok(results.filter(r=>r.grid===15).every(r=>r.faces===392 && r.edges===616));
+  assert.ok(results.filter(r=>r.grid===21).every(r=>r.faces===800 && r.edges===1240));
+  for(const result of results.filter(r=>r.mode==='cylinder')){
+    assert.equal(result.worstSolid.triangles.crossing,0);
   }
 });

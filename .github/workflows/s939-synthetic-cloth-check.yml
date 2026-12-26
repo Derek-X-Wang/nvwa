@@ -22,4 +22,4 @@ jobs:
           node -e 'if (Number(process.versions.node.split(".")[0]) < 18) process.exit(1)'
       - name: Run original and witnessed regression controls
         timeout-minutes: 3
-        run: node --test experiments/s939-cloth-touch/replay.test.js experiments/s939-cloth-touch/witness.test.js
+        run: node --test --test-concurrency=1 experiments/s939-cloth-touch/replay.test.js experiments/s939-cloth-touch/witness.test.js

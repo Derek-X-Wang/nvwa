@@ -84,3 +84,19 @@ continuity thresholds passed unchanged. Owner recheck is required.
 The stage-2 triangle solver took 1,841 ms for 240 hanging steps on this
 hosted run, compared with 102 ms on the original hosted run (different runner
 conditions). This is a CPU cost warning, not a browser cadence measurement.
+
+## 3. Qualitative Cotton preset
+
+Candidate `3f10d55f35a6de47d0d2a5b6a2956431e7b22fcc`.
+[Stage 3 hosted run](https://github.com/Derek-X-Wang/nvwa/actions/runs/51940499213)
+passed 14/14 controls. Both modes receive the identical speed-limited target.
+Cotton uses a stiffer distance constraint and a compliant grab; it can lag
+rather than extending arbitrarily to meet an unreachable target. Each
+material retains its own slider setting. Peak ratios: Stretch Fabric 3.854×,
+Cotton 1.178× at 45%. At hold, Cotton had 55 compressed edges (<0.98×),
+nonzero mean tensile strain 0.00845, and 0.265 units out-of-plane extent.
+Grip error was 1.773 units, an important consequence of the extreme command
+against the held square. The firm/soft cotton held mean tensile strains
+were 0.00851/0.00900 under that same command. These are qualitative solver
+properties, not calibrated cotton data. All faces were intact in both
+disarmed modes; original topology-cut and release checks passed.

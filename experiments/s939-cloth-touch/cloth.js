@@ -1,12 +1,11 @@
 /* Original, dependency-free square cloth experiment. Coordinates are unitless. */
 (function (root, factory) {
   const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (typeof module === 'object' && module.exports) module.exports = { ...api, withGrid: factory };
   else root.ClothTouch = api;
-})(globalThis, function () {
+})(globalThis, function (GRID = 21) {
   'use strict';
 
-  const GRID = 15;
   const SIDE = 2.4;
   const SPACING = SIDE / (GRID - 1);
   const DT = 1 / 120;
@@ -52,14 +51,17 @@
   // A small physical clearance leaves room for neighboring constraints to
   // converge; the vertex skin still handles the individual point contacts.
   function projectCylinderFace(p, previous, inverseMass, face) {
-    const offsets = face.map(vertex => 3 * vertex);
-    const y = offsets.map(i => p[i + 1]);
-    const z = offsets.map(i => p[i + 2]);
+    const a = 3 * face[0], b = 3 * face[1], c = 3 * face[2];
     const radius = CYLINDER_RADIUS + SKIN / 4;
-    if (Math.min(...y) >= radius || Math.max(...y) <= -radius ||
-        Math.min(...z) >= radius || Math.max(...z) <= -radius) return;
-    if (offsets.every(i => p[i] > CYLINDER_DRAW_HALF_LENGTH) ||
-        offsets.every(i => p[i] < -CYLINDER_DRAW_HALF_LENGTH)) return;
+    if (Math.min(p[a + 1], p[b + 1], p[c + 1]) >= radius ||
+        Math.max(p[a + 1], p[b + 1], p[c + 1]) <= -radius ||
+        Math.min(p[a + 2], p[b + 2], p[c + 2]) >= radius ||
+        Math.max(p[a + 2], p[b + 2], p[c + 2]) <= -radius) return;
+    if (Math.min(p[a], p[b], p[c]) > CYLINDER_DRAW_HALF_LENGTH ||
+        Math.max(p[a], p[b], p[c]) < -CYLINDER_DRAW_HALF_LENGTH) return;
+    const offsets = [a, b, c];
+    const y = [p[a + 1], p[b + 1], p[c + 1]];
+    const z = [p[a + 2], p[b + 2], p[c + 2]];
 
     let closest = Infinity;
     let weights;
@@ -120,7 +122,13 @@
   const SELF_SKIN = 0.009;
   const vector = (p, a, b) => [p[3 * b] - p[3 * a], p[3 * b + 1] - p[3 * a + 1], p[3 * b + 2] - p[3 * a + 2]];
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const projection = (p, face, axis) => face.map(v => p[3 * v] * axis[0] + p[3 * v + 1] * axis[1] + p[3 * v + 2] * axis[2]);
+  function interval(p, face, x, y, z) {
+    const a = 3 * face[0], b = 3 * face[1], c = 3 * face[2];
+    const pa = p[a] * x + p[a + 1] * y + p[a + 2] * z;
+    const pb = p[b] * x + p[b + 1] * y + p[b + 2] * z;
+    const pc = p[c] * x + p[c + 1] * y + p[c + 2] * z;
+    return [Math.min(pa, pb, pc), Math.max(pa, pb, pc)];
+  }
 
   // Two nonincident triangles can intersect even when no vertex lies inside
   // the other triangle. Test separating axes including the edge/edge axes,
@@ -129,32 +137,34 @@
     const ea = a.map((v, i) => vector(p, v, a[(i + 1) % 3]));
     const eb = b.map((v, i) => vector(p, v, b[(i + 1) % 3]));
     const na = cross(ea[0], ea[1]), nb = cross(eb[0], eb[1]);
-    const axes = [na, nb];
-    for (const e of ea) {
-      axes.push(cross(na, e)); // also handles nearly coplanar overlap
-      for (const f of eb) axes.push(cross(e, f));
-    }
-    for (const f of eb) axes.push(cross(nb, f));
     let best = Infinity, normal;
-    for (const axis of axes) {
-      const length = Math.hypot(...axis);
-      if (length < 1e-10) continue;
-      const unit = axis.map(x => x / length);
-      const pa = projection(p, a, unit), pb = projection(p, b, unit);
-      const plus = Math.max(...pa) - Math.min(...pb) + SELF_SKIN;
-      const minus = Math.max(...pb) - Math.min(...pa) + SELF_SKIN;
-      if (plus <= 0 || minus <= 0) return;
-      const qa = projection(previous, a, unit), qb = projection(previous, b, unit);
-      // Retain a previously separated side when it exists on this axis.
-      const oldPlus = Math.min(...qb) - Math.max(...qa);
-      const oldMinus = Math.min(...qa) - Math.max(...qb);
+    // Preserve the separating-axis order. Stop immediately on separation
+    // instead of allocating unused axes for the many non-contacting pairs.
+    function testAxis(axis) {
+      const length = Math.hypot(axis[0], axis[1], axis[2]);
+      if (length < 1e-10) return true;
+      const x = axis[0] / length, y = axis[1] / length, z = axis[2] / length;
+      const [al, ah] = interval(p, a, x, y, z), [bl, bh] = interval(p, b, x, y, z);
+      const plus = ah - bl + SELF_SKIN;
+      const minus = bh - al + SELF_SKIN;
+      if (plus <= 0 || minus <= 0) return false;
+      if (Math.min(plus, minus) >= best) return true;
+      const [qal, qah] = interval(previous, a, x, y, z), [qbl, qbh] = interval(previous, b, x, y, z);
+      const oldPlus = qbl - qah, oldMinus = qal - qbh;
       const direction = oldPlus > 0 ? 1 : oldMinus > 0 ? -1 : plus <= minus ? 1 : -1;
       const depth = direction > 0 ? plus : minus;
       if (depth < best) {
         best = depth;
-        normal = unit.map(x => x * direction);
+        normal = [x * direction, y * direction, z * direction];
       }
+      return true;
     }
+    if (!testAxis(na) || !testAxis(nb)) return;
+    for (const e of ea) {
+      if (!testAxis(cross(na, e))) return;
+      for (const f of eb) if (!testAxis(cross(e, f))) return;
+    }
+    for (const f of eb) if (!testAxis(cross(nb, f))) return;
     if (!normal) return;
     const wa = a.reduce((sum, v) => sum + mass[v], 0) / 3;
     const wb = b.reduce((sum, v) => sum + mass[v], 0) / 3;
@@ -524,10 +534,12 @@
       this.cloth = cloth;
       this.load = load;
       this.frame = 0;
-      const row = cloth.mode === 'flat' ? 8 : 10;
+      const row = Math.round((GRID - 1) * (cloth.mode === 'flat' ? 8 : 10) / 14);
       // The optional tear case puts two hard grips on one interior edge, so
       // threshold dwell can be measured independently of rendering/opacity.
-      this.vertices = cloth.tearEnabled ? [index(row, 6), index(row, 7)] : [index(row, 5), index(row, 9)];
+      const center = (GRID - 1) / 2;
+      this.vertices = cloth.tearEnabled ? [index(row, center - 1), index(row, center)] :
+        [index(row, Math.round((GRID - 1) * 5 / 14)), index(row, Math.round((GRID - 1) * 9 / 14))];
       this.reach = cloth.tearEnabled ? 0.16 : 0.28;
       this.origins = null;
     }
