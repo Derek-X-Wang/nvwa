@@ -108,9 +108,41 @@ both checks refuse. `--rehearse` runs the private path on a standard hosted Mac
 (arm64, Node 22), text only, and writes no page. The idea of one explicit
 private slot, exact sources and a new output file comes from the s992 player.
 
-## Private Mac package, not started
+### Result: hosted passes, private path REFUSED
 
-Needs a new explicit packaging slot. The hosted copy was deleted, so the Mac
+Source `1a9e3be5b6a65072d3013b88ca207b2e43e87a22`,
+[run 52004512687](https://github.com/Derek-X-Wang/nvwa/actions/runs/52004512687), red because of the Mac job.
+The run before it, 52004437284, failed on one wrong test case of the guards check.
+
+| Check | Hosted Ubuntu x64, 22.23.5 | Hosted Mac arm64, 22.24.0 |
+| --- | --- | --- |
+| Guards check, 39 tests | pass | pass |
+| Gap after the return | exact | .030000664817510136, the refused Mac value to the last digit; allowed by 1e-7 |
+| 13 proof gates, no crossing in 3001 states | pass | pass |
+| 38 accepted lines | identical | REFUSED: 68 values over their limit |
+| Every shown frame, frame checksum | pass, same checksum | not reached |
+| Real page offline | pass | not part of the rehearsal |
+
+Seven of the 68 are a fault of the new check, not of the replay: it compares
+the unrounded `seconds` of a first event with six printed digits. Their ticks
+are identical. The other 61 are real and all belong to the cloth over the
+moving bodies. The still and no-contact arms have no other difference, and all
+three start checksums are identical. Over the moving bodies the difference
+reaches .00029 in a length (limit .0000002) and .0058 in a speed (limit
+.000024), and one near-triangle count at tick 630 is 43 instead of 42.
+
+So this is not last-digit rounding any more: contact chatter makes it grow.
+Limits that let it pass would be over 1000 times wider and would ignore a
+count. They were not changed. **Do not use a packaging slot with this source;
+it will refuse on the Mac.** The fault above was left in, because fixing it
+does not change that outcome.
+
+Likely first cause, not proven: `Math.pow` in the body growth, the one function
+there whose last digit may differ between builds, apart from one `Math.exp`.
+
+## Private Mac package, blocked by the result above
+
+Needs a source that passes the rehearsal and a new explicit packaging slot. The hosted copy was deleted, so the Mac
 has to compute the frames again. The refused build used 63 s for the bodies.
 
 1. Make a new owner-only folder outside every checkout, and in a temporary
