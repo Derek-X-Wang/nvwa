@@ -1,0 +1,22 @@
+name: Isolated classical drape CPU check
+on:
+  push:
+    branches: [brain/nvwa-s940-drape-ci]
+permissions:
+  contents: read
+jobs:
+  generated-proxy:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s940-drape-ci' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact branch source and generated proxy
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          node --test experiments/s940-classical-drape/proxy.test.mjs
