@@ -107,9 +107,13 @@ def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=N
         port = sock.getsockname()[1]
     command = [driver, f'--port={port}', '--allowed-ips=127.0.0.1']
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    owned_driver = identity(process.pid)
-    if not owned_driver:
-        raise UnsupportedRenderer('preinstalled ChromeDriver failed to start')
+    def driver_identity():
+        current = identity(process.pid)
+        # /proc/cmdline can be empty immediately after Popen. Admit the
+        # process only when the actual executable and arguments are readable.
+        return current if current and current['command'] == [os.fsencode(arg) for arg in command] else None
+
+    owned_driver = wait_for(driver_identity, 5, 'ChromeDriver command identity unavailable')
     ledger = [owned_driver]
     session, owned_browser = None, None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -156,10 +160,13 @@ def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=N
         session = result['sessionId']
         browser_pid = result['capabilities'].get('goog:processID')
         if isinstance(browser_pid, int):
-            owned_browser = identity(browser_pid)
-            if owned_browser:
-                ledger.append(owned_browser)
-                record()
+            def browser_identity():
+                current = identity(browser_pid)
+                return current if current and os.fsencode(f'--user-data-dir={profile}') in current['command'] else None
+
+            owned_browser = wait_for(browser_identity, 5, 'browser command identity unavailable')
+            ledger.append(owned_browser)
+            record()
         if not owned_browser:
             raise UnsupportedRenderer('browser PID identity unavailable')
         prefix = f'/session/{session}'
@@ -248,16 +255,40 @@ def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=N
         else:
             print('OFFLINE_BROWSER_SMOKE=PASS')
     finally:
-        print('OWNED_BROWSER_RECHECK=' + str(bool(owned_browser and identity(owned_browser['pid']) == owned_browser)), flush=True)
-        print('OWNED_DRIVER_RECHECK=' + str(identity(process.pid) == owned_driver), flush=True)
-        if session and owned_browser and identity(owned_browser['pid']) == owned_browser:
+        browser_matches = bool(owned_browser and identity(owned_browser['pid']) == owned_browser)
+        driver_matches = identity(process.pid) == owned_driver
+        print('OWNED_BROWSER_RECHECK=' + str(browser_matches), flush=True)
+        print('OWNED_DRIVER_RECHECK=' + str(driver_matches), flush=True)
+        cleanup_error = None
+        if session and browser_matches and driver_matches:
             try:
                 request('DELETE', f'/session/{session}')
-            except (OSError, RuntimeError):
-                pass
-        if process.poll() is None and identity(process.pid) == owned_driver:
-            process.terminate()
-            process.wait(timeout=10)
+            except (OSError, RuntimeError) as error:
+                cleanup_error = error
+        elif session:
+            cleanup_error = AssertionError('owned process identity changed before closing browser session')
+        if process.poll() is None:
+            if identity(process.pid) == owned_driver:
+                process.terminate()
+                process.wait(timeout=10)
+            else:
+                cleanup_error = AssertionError('owned driver identity changed before closing')
+        print('OWNED_DRIVER_EXITED=' + str(process.poll() is not None), flush=True)
+        if owned_browser:
+            def browser_exited():
+                current = identity(owned_browser['pid'])
+                if not current or current['start'] != owned_browser['start']:
+                    return True
+                try:
+                    stat = (Path('/proc') / str(owned_browser['pid']) / 'stat').read_text().rsplit(')', 1)[1].split()
+                    return stat[0] == 'Z'
+                except FileNotFoundError:
+                    return True
+
+            wait_for(browser_exited, 10, 'owned browser still running after session close')
+            print('OWNED_BROWSER_EXITED=True', flush=True)
+        if cleanup_error:
+            raise cleanup_error
 
 
 if __name__ == '__main__':
