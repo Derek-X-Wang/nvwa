@@ -1,0 +1,36 @@
+name: S992 display-only shading
+on:
+  push:
+    branches: [brain/nvwa-s992-wall-display-only]
+    paths:
+      - '.github/workflows/s992-wall-display.yml'
+      - 'experiments/93-s992-wall-display/**'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  display:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s992-wall-display-only' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+            experiments/93-s992-wall-display
+      - name: Check identical accepted track and shading readbacks in memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          for source in experiments/93-s992-wall-display/*.cjs; do
+            node --check "$source"
+          done
+          node experiments/93-s992-wall-display/check.cjs
