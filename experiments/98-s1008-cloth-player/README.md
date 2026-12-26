@@ -49,3 +49,54 @@ only. These checks are at sampled moments and are not a person's judgement.
 Prior work reused: exact replay and local file check from the s992 player, WebGL
 look and pixel evidence from the s986 wall slider. The requested kb skill was
 not at its known paths, so the task went ahead without it, as allowed.
+
+## Result
+
+Source `eb7616fc04dc150eedcfbc65f507f0df4a11149d`,
+[run 52001903126](https://github.com/Derek-X-Wang/nvwa/actions/runs/52001903126): all checks pass.
+The first run, `0d0994338e2eef42d844fa86463c18e1dfeed065`,
+[run 52001060822](https://github.com/Derek-X-Wang/nvwa/actions/runs/52001060822), passed too. The second
+only turns the side view text map back on in the log; the page is the same and
+both runs made identical frames.
+
+| Check | Result |
+| --- | --- |
+| Accepted lines repeated | 38 of 38 identical, 13 of 13 gates |
+| Shown pairs checked again | 2282; 0 crossings, 0 points inside, top row fixed |
+| Smallest shown gap / largest stretch | .008996 / 3.56%, same as recorded |
+| Largest rounding of a stored value | .00000012 |
+| First drawing, network off | .62 s, both panes identical at the start |
+| Play speed | 59.9 frames per second of time; the runner drew 31 of them |
+| Other requests / page errors | 0 / 0 |
+| Page size | 24.1 MB, one file |
+| SHA-256 of the frames | `3fb9674c045810a0eeed945a583b79de29167388a106be2623af4cf1b4d7d41b` |
+| SHA-256 of the page | `2604e88533d7d5b97e1e6a50a6bdf368d5cc8827c52bf6f40e7e7dabce4962c0` |
+
+Not shown by this: how it looks to a person, playback on a Mac or in Safari,
+and anything between two computed moments.
+
+## Private Mac package, not started
+
+Needs an explicit packaging slot. No page exists yet: the hosted copy was
+deleted, so the Mac has to compute the same frames again. The hosted step took
+6 to 8 minutes; the Mac was not timed.
+
+1. Make a new owner-only folder outside every checkout, and in a temporary
+   folder five clean detached checkouts: this player at the source above, and
+   the proof, wall, cloth and audit pins. No install, server or network use
+   after the checkouts.
+2. With Node 22, run once:
+
+   ```sh
+   S1008_PACKAGE_SLOT=granted node player/experiments/98-s1008-cloth-player/build.cjs \
+     --private proof wall cloth audit /private/owner-only/s1008-cloth-player.html
+   ```
+
+   It refuses a dirty or wrong source, an existing output, any accepted line
+   that differs and any failed frame check. It writes one new file, mode 600.
+3. Compare the printed frame fingerprint with the one above. If it differs, the
+   Mac rounded differently; the 38 lines and frame checks still had to pass.
+   Say so with the file. If the build refuses, stop and report; do not loosen it.
+4. Open the file from disk with the network off. Check first drawing, play,
+   pause, scrub, both views and Details, then hand it to the owner to judge.
+5. Remove the temporary checkouts. The approved wall demo stays the shown one.
