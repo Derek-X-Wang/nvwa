@@ -1,0 +1,27 @@
+name: S974 paired fuller motion
+on:
+  push:
+    branches: [brain/nvwa-s974-fuller-motion]
+permissions:
+  contents: read
+jobs:
+  paired:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-fuller-motion' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm exact source and runner
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Paired numeric stage gates (stop both at first failed stage)
+        shell: bash
+        run: |
+          set -o pipefail
+          node experiments/s974-fuller-motion/check.js | tee "$RUNNER_TEMP/s974-fuller-motion.txt"
+      - name: Actual offline two-body playback after numeric PASS
+        run: python3 -B experiments/s974-fuller-motion/browser_check.py "$RUNNER_TEMP/s974-fuller-motion.txt"

@@ -98,7 +98,7 @@ def pixels(png):
     assert total > 1000 and teal > total * .005 and neutral > total * .005 and background > total * .1, 'actual canvas lacks garment, body or background colors'
 
 
-def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=None, static_comparison=False):
+def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=None, static_comparison=False, motion_expected=None):
     page = tmp / 'sample.html'
     build(page, os.environ['GITHUB_SHA'])
     profile = tmp / 'chrome-profile'
@@ -202,7 +202,14 @@ def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=N
             return s if s['ready'] else None
 
         s = wait_for(generated, 360 if comparison else 240, 'offline page did not enable Play')
-        if static_comparison:
+        if motion_expected is not None:
+            observed = script("return JSON.parse(document.getElementById('result').dataset.summary)")
+            assert observed['accepted'] == motion_expected['accepted']
+            assert observed['endTick'] == motion_expected['endTick']
+            assert observed['controlHemRise'] == motion_expected['controlHemRise']
+            assert [b['phases'] for b in observed['bodies']] == [b['phases'] for b in motion_expected['bodies']], 'browser and numeric phase gates disagree'
+            print('BROWSER_MOTION_RESULT=' + json.dumps(observed))
+        elif static_comparison:
             assert 'Original body: PASS' in s['result'], 'original-body static fit did not pass in browser'
             fit = script("return document.getElementById('result').dataset.accepted")
             assert fit in ('true', 'false'), 'missing fuller-body fit disposition'
@@ -231,6 +238,30 @@ def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=N
             return tuple(hashes)
 
         images = [image_has_content('initial')]
+        if motion_expected is not None:
+            assert state()['seconds'] == 0
+            end_seconds = motion_expected['endTick'] / 120
+            click('#play')
+            wait_for(lambda: state()['button'] == 'Pause', 5, 'Play did not start')
+            end = wait_for(lambda: (s if (s := state())['button'] == 'Replay' else None), 20, 'staged replay did not complete')
+            assert end['seconds'] == end_seconds, 'playback exceeded or missed admitted stage'
+            final = image_has_content('end_playback')
+            assert all(a != b for a, b in zip(images[0], final)), 'both panels must move under gravity'
+            for button, seconds in [('initial', 0), ('settled', 2.5), ('turned', 4.5), ('prelift', 5.5), ('raised', 7.5), ('hold', 9), ('lowered', 11), ('release', 12.5)]:
+                disabled = script(f"return document.getElementById('{button}').disabled")
+                assert disabled == (seconds > end_seconds), f'{button} admission differs from numeric result'
+                if disabled:
+                    continue
+                click('#' + button)
+                assert state()['seconds'] == seconds, f'{button} did not seek both panels'
+                pair = image_has_content(button)
+                if button in ('settled', 'hold'):
+                    assert pair[0] != pair[1], f'{button}: original and fuller views are identical'
+                images.append(pair)
+            if end_seconds >= 12.5:
+                assert all(len({pair[i] for pair in images}) >= 4 for i in range(2)), 'staged images did not change'
+            print('MOTION_BROWSER_SMOKE=PASS')
+            return
         if static_comparison:
             assert state()['seconds'] == 0
             click('#play')

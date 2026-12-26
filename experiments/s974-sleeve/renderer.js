@@ -2,7 +2,7 @@
 (function(root){
   'use strict';
   const {fromLocal,bodyAt,add,sub,scale,dot,cross,unit}=root.DollCloth;
-  root.SleeveRenderer=function(canvas,isKnit=false,bodySpec=null){
+  root.SleeveRenderer=function(canvas,isKnit=false,bodySpec=null,returnArm=true){
     const gl=canvas.getContext('webgl',{alpha:false,antialias:true});
     if(!gl)throw new Error('WebGL unavailable in this browser.');
     const vertex=`attribute vec3 position; attribute vec3 normal; attribute vec3 fabric;
@@ -55,7 +55,7 @@
       if(i<LAT&&j<LON){const a=i*(LON+1)+j,b=a+LON+1;sphereFaces.push(a,b,a+1,a+1,b,b+1);}
     }
     function drawBody(tick){
-      for(const body of bodyAt(tick,true,bodySpec)){
+      for(const body of bodyAt(tick,returnArm,bodySpec)){
         const p=[],n=[];
         for(const s of sphere){p.push(...fromLocal(s,body));n.push(...unit(s.reduce((v,x,i)=>add(v,scale(body.a[i],x/body.radii[i])),[0,0,0])));}
         draw(p,n,sphereFaces,[.78,.755,.704]);
