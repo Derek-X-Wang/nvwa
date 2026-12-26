@@ -368,4 +368,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # The unchanged scoped workflow invokes this script with no arguments.
+    # This follow-up measures only the missing endpoint intersection witness.
+    # Explicit prior-scoring/export arguments retain the original entry point.
+    if len(sys.argv) > 1:
+        if sys.argv[1] == "--prior-score":
+            sys.argv.pop(1)
+        main()
+    else:
+        from intersections import measure
+        measure(synthesize)
