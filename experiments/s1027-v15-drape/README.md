@@ -265,3 +265,41 @@ viewing slot would need the same exact source and pins, freshly regenerated
 in memory with the same receipt and display guards. Hosted numerical and
 pixel evidence cannot establish cross-host identity or personal visual
 acceptance before that slot is authorized.
+
+## Offline diagnostic receipt (hosted visual check passed)
+
+Exact visual source `73eb2c73e48ebd5f4048d91c9ddcce84a602d7d3`, hosted run
+[52026530775](https://github.com/Derek-X-Wang/nvwa/actions/runs/52026530775),
+success. All 46 physics receipts from `8e0db95904526f6ae5c4dc735523d3047dbd7b22`
+matched, including the old six-second failure, quiet fork, 180 physical
+audits, moving/static growth and hold. The new replay capture has aggregate
+Float64 hash `6c0b3f48b139693d4216d57951bcd2296ed42f378f1fc6e947806e6738da6697`
+and Float32 displayed-payload hash
+`6e72250ba3ce85097fd510b70534c62b17ba7b227018984642252a9ec6bf7aa3`.
+These are new replay hashes, not per-frame hashes retained by the earlier job.
+Maximum coordinate rounding was 0.000030 mm. All 102 displayed cloth/body pairs
+were audited: zero crossings or self crossings, zero inside points in six
+boundary pairs, minimum gap 2.249988 mm and fixed support displacement zero.
+
+Offline Chrome 158.0.8127.88 drew all 51 frames and verified 204 actual
+position-buffer readbacks as well as the actual body and cloth index buffers.
+The full initial paired images had zero differing pixels in both camera
+views. The final 45° view contained 53,876 and 54,329 visible cloth pixels;
+the side view contained 9,299 and 8,630. The side outlines identify body and
+cloth change independently: 1,418 differing body-mask pixels and 791 differing
+cloth-mask pixels (each mask is 600 × 660). At the common orthographic scale
+of 379.377 canvas pixels/metre, the 8.7704 mm maximum cloth response is at most
+3.33 canvas pixels. The natural-scale change is subtle; the outline comparison
+helps locate it and no displacement is enlarged. Playback drew 50 successive
+frames in 5.0154 s. Zero external requests or page errors were reported.
+No screenshots, geometry, trajectory or browser profile were retained or
+uploaded. This is real hosted pixel evidence, separate from a human view.
+
+Later approved private Mac slot: reuse the exact visual source and physics
+pins, check all accepted receipts in a fresh local replay, feed the RAM-only
+page to the installed local Chrome using the same runtime browser interface
+(the hosted launcher is Linux-specific), and watch the five-second playback
+once plus the same-scale side overlay. Stop on cross-host numerical mismatch;
+the prior job did not retain per-frame hashes that could prove cross-host
+identity. No local run has occurred. The sportsuit and shoulder/full-motion
+failures remain and this still has no garment-fit or visual-owner acceptance.
