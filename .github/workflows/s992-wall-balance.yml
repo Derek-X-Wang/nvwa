@@ -1,0 +1,56 @@
+name: S992 bounded wall balance
+on:
+  push:
+    branches: [brain/nvwa-s992-wall-balance-candidate]
+    paths:
+      - '.github/workflows/s992-wall-balance.yml'
+      - 'experiments/92-s992-wall-balance/**'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  physical:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s992-wall-balance-candidate' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+            experiments/92-s992-wall-balance
+      - name: Check one paired candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          for source in experiments/92-s992-wall-balance/{*.cjs,interactive/*.cjs}; do
+            node --check "$source"
+          done
+          node -e 'require("./experiments/92-s992-wall-balance/interactive/bundle.cjs").assertPin()'
+          node experiments/92-s992-wall-balance/check.cjs
+  interactive:
+    needs: physical
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+            experiments/92-s992-wall-balance
+      - name: Check exact mesh, settled sizes and offline browser in memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node experiments/92-s992-wall-balance/interactive/check.cjs
