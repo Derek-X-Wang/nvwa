@@ -135,3 +135,43 @@ growth, post-growth hold and response were unreached (zero executed steps).
 The default mesh contact result is concrete; the growing-mesh drape result is
 missing. No additional candidate or visual trial was run. The earlier sportsuit
 intersection and shoulder/full-motion failure remain their original findings.
+
+## Passive late-window trace and one conditional continuation
+
+The old text log shows whole-cloth mean velocity halving approximately every
+second, but only records a local displacement maximum for the last half-second.
+The narrowly authorized follow-up executes the exact six-second runner once,
+with read-only displacement measurements for [4.0,4.5], [4.5,5.0], [5.0,5.5]
+and [5.5,6.0] s. Each maximum is the largest distance of any material point
+from its own position at the window start, across all 60 steps. Keep the
+point ID and tick of the maximum and the center/mean-speed window maxima.
+Only one in-memory reference array per window is needed. No trajectory is
+saved or uploaded.
+
+The original swatch runner, geometry reader, public V15 tree and all pinned
+physics/mesh/audit dependencies retain their exact identities. The source
+seams only add observations and a conditional continuation at the old quiet
+barrier. Before interpreting decay, require exact reproduction of the initial
+placement/clearance, first contact, all six printed one-second samples,
+60 successful geometry audits, 43,270 body contact projections, final
+stretch 1.0351528279263398, final-half-second maximum .02548560707859355,
+center and speed, and final position state SHA-256
+`6b3d70632cd38f35f45b5815d749cd718ab91585a237cb1af74eb3315c812a66`.
+Their original disposition remains failed default settle. A source or value
+mismatch stops before any continuation.
+
+Require all four late-window maxima to be strictly decreasing, with the
+six-second maximum at least 20% below the first. Only on that result keep
+advancing the same live cloth on the unchanged default body, at most to step
+1440 (12 s total). Each complete half-second uses the original quiet thresholds
+and actual contact/geometry checks; require two consecutive quiet windows with
+maximum drift <= .01 solver units (2.50 mm). Any loss of contact, sampled
+crossing, stretch failure, or deadline ends the candidate. The earlier red
+receipt is retained even if the conditional protocol proceeds.
+
+Only after two consecutive quiet windows, fork the complete, actual live
+state and verify both state copies against it. The original 360-step growth,
+matched unchanged-body branch, 240-step hold and existing diagnostics are
+executed without changing their code, inputs, thresholds or rest size. There
+is one standard hosted numerical job, one candidate, and no retry or visual
+trial. This follows the public V15 swatch evidence only.

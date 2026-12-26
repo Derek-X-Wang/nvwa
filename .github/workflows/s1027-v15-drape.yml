@@ -6,6 +6,7 @@ on:
       - '.github/workflows/s1027-v15-drape.yml'
       - 'experiments/s1027-v15-drape/swatch.cjs'
       - 'experiments/s1027-v15-drape/geometry.py'
+      - 'experiments/s1027-v15-drape/settle-trace.cjs'
 permissions:
   contents: read
 jobs:
@@ -60,8 +61,8 @@ jobs:
           sparse-checkout: |
             experiments/s939-cloth-touch
             experiments/s955-doll
-      - name: Verify one exact long swatch against default and fuller V15
-        run: node source/experiments/s1027-v15-drape/swatch.cjs "$GITHUB_WORKSPACE/long" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/cloth" "$GITHUB_WORKSPACE/audit"
+      - name: Replay six seconds and conditionally continue the exact live state
+        run: node source/experiments/s1027-v15-drape/settle-trace.cjs "$GITHUB_WORKSPACE/long" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/cloth" "$GITHUB_WORKSPACE/audit"
       - name: Check all source trees stayed clean
         if: ${{ always() }}
         run: |
