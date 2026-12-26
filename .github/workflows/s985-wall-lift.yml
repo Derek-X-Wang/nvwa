@@ -1,0 +1,27 @@
+name: Wall-adjacent lift sample
+on:
+  push:
+    branches: [brain/nvwa-s985-wall-lift]
+    paths:
+      - '.github/workflows/s985-wall-lift.yml'
+      - 'experiments/90-s985-wall-lift/**'
+permissions:
+  contents: read
+jobs:
+  wall-lift:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s985-wall-lift' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: experiments/90-s985-wall-lift
+      - name: Check procedural trajectories
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          node experiments/90-s985-wall-lift/check.cjs
