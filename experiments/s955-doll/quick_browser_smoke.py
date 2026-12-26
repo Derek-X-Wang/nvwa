@@ -209,8 +209,16 @@ def smoke(tmp, chrome, driver):
 
     try:
         record()
-        assert os.fsencode(f'--port={port}') in owned_driver['command'], 'ChromeDriver command ownership could not be established'
         wait_for(ready_driver, 10, 'ChromeDriver startup timed out')
+        # The runner's launcher may exec the driver after Popen returns. Keep
+        # the PID/start identity of our child and record its settled command
+        # only once its dedicated local port is ready.
+        settled_driver = identity(process.pid)
+        assert (settled_driver and settled_driver['start'] == owned_driver['start'] and
+                settled_driver['command']), 'ChromeDriver process ownership could not be established'
+        owned_driver = settled_driver
+        ledger[0] = owned_driver
+        record()
         result = request('POST', '/session', {'capabilities': {'alwaysMatch': {
             'browserName': 'chrome', 'goog:chromeOptions': {'binary': chrome, 'args': [
                 '--headless=new', '--window-size=1280,1000', '--disable-dev-shm-usage',
