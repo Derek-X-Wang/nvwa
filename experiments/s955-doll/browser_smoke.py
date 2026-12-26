@@ -1,0 +1,250 @@
+"""Real preinstalled Chrome/SwiftShader smoke. Pixels are inspected in memory only."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zlib
+
+from bundle import bundle
+
+
+class UnsupportedRenderer(Exception):
+    pass
+
+
+def identity(pid):
+    """Linux PID identity: immutable start tick and exact command line."""
+    proc = Path('/proc') / str(pid)
+    try:
+        stat = (proc / 'stat').read_text().rsplit(')', 1)[1].split()
+        return {'pid': pid, 'start': stat[19], 'command': (proc / 'cmdline').read_bytes().split(b'\0')[:-1]}
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+
+
+def wait_for(predicate, timeout, message):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(.1)
+    raise AssertionError(message)
+
+
+def pixels(png):
+    """Decode Chrome's RGB/RGBA PNG screenshot without third-party packages."""
+    if png[:8] != b'\x89PNG\r\n\x1a\n':
+        raise AssertionError('browser screenshot is not a PNG')
+    pos, blocks = 8, []
+    while pos < len(png):
+        length, name = struct.unpack_from('>I4s', png, pos)
+        data = png[pos + 8:pos + 8 + length]
+        if name == b'IHDR':
+            width, height, depth, color, compression, filtering, interlace = struct.unpack('>IIBBBBB', data)
+        if name == b'IDAT':
+            blocks.append(data)
+        if name == b'IEND':
+            break
+        pos += 12 + length
+    if depth != 8 or color not in (2, 6) or compression or filtering or interlace:
+        raise AssertionError('unexpected Chrome PNG encoding')
+    channels = 3 if color == 2 else 4
+    stride = width * channels
+    raw = zlib.decompress(b''.join(blocks))
+    if len(raw) != height * (stride + 1):
+        raise AssertionError('truncated screenshot')
+    prev = bytearray(stride)
+    teal, neutral, background, total = 0, 0, 0, 0
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, row = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        for x in range(stride):
+            a = row[x - channels] if x >= channels else 0
+            b = prev[x]
+            c = prev[x - channels] if x >= channels else 0
+            if kind == 0:
+                continue
+            if kind == 1:
+                predictor = a
+            elif kind == 2:
+                predictor = b
+            elif kind == 3:
+                predictor = (a + b) // 2
+            elif kind == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                predictor = a if pa <= pb and pa <= pc else b if pb <= pc else c
+            else:
+                raise AssertionError('invalid PNG filter')
+            row[x] = (row[x] + predictor) & 255
+        if y % 4 == 0:
+            for x in range(0, stride, channels * 4):
+                r, g, b = row[x:x + 3]
+                teal += g > r + 12 and b > r + 8 and r < 180
+                neutral += r > g > b and r < 225 and r > 75 and r - b > 8
+                background += r > 232 and g > 230 and b > 225
+                total += 1
+        prev = row
+    assert total > 1000 and teal > total * .005 and neutral > total * .005 and background > total * .1, 'actual canvas lacks garment, body or background colors'
+
+
+def smoke(tmp, chrome, driver):
+    page = tmp / 'sample.html'
+    bundle(page, os.environ['GITHUB_SHA'])
+    profile = tmp / 'chrome-profile'
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    command = [driver, f'--port={port}', '--allowed-ips=127.0.0.1']
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    owned_driver = identity(process.pid)
+    if not owned_driver:
+        raise UnsupportedRenderer('preinstalled ChromeDriver failed to start')
+    ledger = [owned_driver]
+    session, owned_browser = None, None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def request(method, path, data=None):
+        payload = json.dumps(data).encode() if data is not None else None
+        req = urllib.request.Request(f'http://127.0.0.1:{port}{path}', data=payload, method=method,
+                                     headers={'Content-Type': 'application/json'})
+        try:
+            with opener.open(req, timeout=30) as response:
+                return json.load(response)['value']
+        except urllib.error.HTTPError as error:
+            value = json.load(error)['value']
+            raise RuntimeError(f"{value.get('error')}: {value.get('message')}") from None
+
+    def ready_driver():
+        if process.poll() is not None:
+            raise UnsupportedRenderer('preinstalled ChromeDriver exited before session startup')
+        try:
+            return request('GET', '/status')['ready']
+        except OSError:
+            return False
+
+    def record():
+        (tmp / 'owned-processes.json').write_text(json.dumps(ledger, default=lambda b: b.decode(errors='replace')))
+
+    try:
+        record()
+        try:
+            wait_for(ready_driver, 10, 'ChromeDriver startup timed out')
+            result = request('POST', '/session', {'capabilities': {'alwaysMatch': {
+                'browserName': 'chrome', 'goog:chromeOptions': {'binary': chrome, 'args': [
+                    '--headless=new', '--window-size=1280,1000', '--disable-dev-shm-usage',
+                    '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+                    '--disable-background-networking', '--disable-component-update', '--disable-sync',
+                    '--no-first-run', '--no-default-browser-check', '--host-resolver-rules=MAP * ~NOTFOUND',
+                    f'--user-data-dir={profile}',
+                ]},
+            }}})
+        except (RuntimeError, AssertionError) as error:
+            raise UnsupportedRenderer(f'preinstalled browser session unavailable: {error}') from None
+        session = result['sessionId']
+        browser_pid = result['capabilities'].get('goog:processID')
+        if isinstance(browser_pid, int):
+            owned_browser = identity(browser_pid)
+            if owned_browser:
+                ledger.append(owned_browser)
+                record()
+        prefix = f'/session/{session}'
+
+        def script(source):
+            return request('POST', prefix + '/execute/sync', {'script': source, 'args': []})
+
+        def find(selector):
+            result = request('POST', prefix + '/element', {'using': 'css selector', 'value': selector})
+            return result['element-6066-11e4-a52e-4f735466cecf']
+
+        def click(selector):
+            request('POST', prefix + f'/element/{find(selector)}/click', {})
+
+        request('POST', prefix + '/url', {'url': page.as_uri()})
+        canvas = find('#scene')
+
+        def state():
+            return script("""const s=document.getElementById('stage').textContent;
+                return {stage:s, ready:!document.getElementById('play').disabled,
+                    button:document.getElementById('play').textContent,
+                    seconds:parseFloat(document.getElementById('clock').textContent),
+                    result:document.getElementById('result').textContent};""")
+
+        def generated():
+            s = state()
+            if s['stage'] == 'WebGL unavailable in this browser.':
+                raise UnsupportedRenderer('Chrome created no WebGL context with SwiftShader')
+            if s['stage'].startswith(('WebGL initialization failed:', 'Replay stopped:')):
+                raise AssertionError(s['stage'])
+            return s if s['ready'] else None
+
+        s = wait_for(generated, 240, 'offline page did not enable Play')
+        assert s['result'].count('PASS') == 3 and 'STOP' not in s['result'], 'staged browser replay did not reach all three stages'
+        linked = script("""const gl=document.getElementById('scene').getContext('webgl');
+            const p=gl&&gl.getParameter(gl.CURRENT_PROGRAM);
+            return !!(p&&gl.getProgramParameter(p,gl.LINK_STATUS)&&!gl.isContextLost());""")
+        assert linked, 'actual canvas WebGL program did not link'
+        print('WEBGL_LINK=PASS')
+
+        def image_has_content(label):
+            encoded = request('GET', prefix + f'/element/{canvas}/screenshot')
+            png = base64.b64decode(encoded)
+            pixels(png)
+            print(f'NONBLANK={label}')
+            return hashlib.sha256(png).digest()
+
+        images = [image_has_content('initial')]
+        click('#play')
+        wait_for(lambda: state()['button'] == 'Pause', 5, 'Play did not start')
+        for label, lower, upper in [('static', .25, 2.5), ('turn', 2.75, 5.5), ('arm_raise', 5.75, 9.0)]:
+            def reached():
+                s = state()
+                if s['seconds'] > upper:
+                    raise AssertionError(f'playback skipped {label} observation window')
+                return s['seconds'] >= lower
+            wait_for(reached, 15, f'playback did not reach {label}')
+            images.append(image_has_content(label))
+            assert state()['seconds'] <= upper, f'capture did not finish inside {label} observation window'
+        end = wait_for(lambda: (s if (s := state())['button'] == 'Replay' else None), 20, 'replay did not complete')
+        assert end['seconds'] == 9.0, 'replay did not reach the end hold'
+        images.append(image_has_content('end_hold'))
+        assert len(set(images)) >= 4, 'actual canvas images did not change during staged playback'
+        print('OFFLINE_BROWSER_SMOKE=PASS')
+    finally:
+        if session and (not owned_browser or identity(owned_browser['pid']) == owned_browser):
+            try:
+                request('DELETE', f'/session/{session}')
+            except (OSError, RuntimeError):
+                pass
+        if process.poll() is None and identity(process.pid) == owned_driver:
+            process.terminate()
+            process.wait(timeout=10)
+
+
+if __name__ == '__main__':
+    chrome = shutil.which('google-chrome') or shutil.which('google-chrome-stable')
+    driver = shutil.which('chromedriver')
+    if not driver and os.environ.get('CHROMEWEBDRIVER'):
+        candidate = Path(os.environ['CHROMEWEBDRIVER']) / 'chromedriver'
+        if candidate.is_file():
+            driver = str(candidate)
+    if not chrome or not driver:
+        print('OFFLINE_BROWSER_SMOKE=NOT-RUN: preinstalled Chrome/ChromeDriver not found')
+        raise SystemExit(78)
+    else:
+        try:
+            with tempfile.TemporaryDirectory(prefix='s955-browser-') as path:
+                smoke(Path(path), chrome, driver)
+        except UnsupportedRenderer as error:
+            print(f'OFFLINE_BROWSER_SMOKE=NOT-RUN: {error}')
+            raise SystemExit(78) from None

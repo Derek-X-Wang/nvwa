@@ -8,7 +8,7 @@ jobs:
   sample:
     if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s955-doll' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -25,3 +25,6 @@ jobs:
       - name: Staged garment and body sample
         timeout-minutes: 8
         run: node experiments/s955-doll/check.js
+      - name: Actual offline page in preinstalled Chrome
+        timeout-minutes: 7
+        run: python3 -B experiments/s955-doll/browser_smoke.py

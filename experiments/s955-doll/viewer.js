@@ -5,15 +5,31 @@
   const $=id=>document.getElementById(id),canvas=$('scene'),gl=canvas.getContext('webgl',{alpha:false,antialias:true});
   if(!gl){$('stage').textContent='WebGL unavailable in this browser.';return;}
   const vertex=`attribute vec3 position; attribute vec3 normal;
-    uniform vec3 right, up, view; uniform vec2 size; uniform vec3 center;
-    varying vec3 n; void main(){vec3 p=position-center;
+    uniform vec3 right, up; uniform mediump vec3 view; uniform vec2 size; uniform vec3 center;
+    varying mediump vec3 n; void main(){vec3 p=position-center;
     gl_Position=vec4(dot(p,right)*size.x,dot(p,up)*size.y,-dot(p,view)*0.15,1.0);n=normal;}`;
-  const fragment=`precision mediump float; varying vec3 n; uniform vec3 color; uniform vec3 view;
+  const fragment=`precision mediump float; varying mediump vec3 n; uniform vec3 color; uniform mediump vec3 view;
     void main(){vec3 nn=normalize(n); if(dot(nn,view)<0.0)nn=-nn;
     float light=.59+.34*max(dot(nn,normalize(vec3(-.45,.85,.65))),0.0)+.07*max(dot(nn,normalize(vec3(.6,.2,-.5))),0.0);
     gl_FragColor=vec4(color*light,1.0);}`;
-  function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
-  const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.useProgram(program);
+  function shader(type,source){
+    const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(`Shader compilation failed: ${gl.getShaderInfoLog(s)}`);
+    return s;
+  }
+  let program;
+  try {
+    program=gl.createProgram();
+    gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));
+    gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));
+    gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(`Program link failed: ${gl.getProgramInfoLog(program)}`);
+    gl.useProgram(program);
+  } catch(error) {
+    $('stage').textContent=`WebGL initialization failed: ${error.message}`;
+    console.error(error);
+    return;
+  }
   const uniform=name=>gl.getUniformLocation(program,name),attribute=name=>gl.getAttribLocation(program,name);
   const pBuffer=gl.createBuffer(),nBuffer=gl.createBuffer(),iBuffer=gl.createBuffer();
   const view=unit([.31,.08,1]),right=unit([1,0,-.31]),up=cross(view,right);
