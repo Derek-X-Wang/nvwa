@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [step1-evidence, step2]
+        stage: [step3]
     name: ${{ matrix.stage }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

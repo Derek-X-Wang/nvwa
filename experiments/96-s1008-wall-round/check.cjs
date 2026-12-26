@@ -146,7 +146,7 @@ async function step1Evidence() {
 async function step2(cells,substeps) {
   const a=await analyzed([config('graded',cells,substeps,'graded'),config('balanced',cells,substeps,'balanced')]);
   const b=a.balanced,l=b.shape?.surfaces.lower,[lo,hi]=TARGET.absoluteRatio;
-  outlines('growth only, fine mesh',a.graded,b);
+  outlines(`growth only, ${cells}-cell mesh`,a.graded,b);
   const inBand=!!l&&l.front>0&&l.up>0&&l.absoluteRatio>=lo&&l.absoluteRatio<=hi;
   const closer=!!l&&!!a.graded.shape&&Math.abs(Math.log(l.absoluteRatio))<Math.abs(Math.log(a.graded.shape.surfaces.lower.absoluteRatio));
   log('STEP2',{balance:BALANCE,target:TARGET.absoluteRatio,physical:b.physical,firstUnmet:b.firstUnmet,inBand,closer,
