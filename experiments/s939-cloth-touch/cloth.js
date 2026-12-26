@@ -1,9 +1,9 @@
 /* Original, dependency-free square cloth experiment. Coordinates are unitless. */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(21);
   if (typeof module === 'object' && module.exports) module.exports = { ...api, withGrid: factory };
   else root.ClothTouch = api;
-})(globalThis, function (GRID = 21) {
+})(globalThis, function (GRID) {
   'use strict';
 
   const SIDE = 2.4;
