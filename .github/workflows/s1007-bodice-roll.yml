@@ -1,0 +1,59 @@
+name: S1007 held-out bodice roll check
+on:
+  push:
+    branches: [brain/nvwa-s1007-bodice-roll]
+    paths: [experiments/s1007-bodice-roll/**, .github/workflows/s1007-bodice-roll.yml]
+permissions:
+  contents: read
+jobs:
+  numeric:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1007-bodice-roll' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+          sparse-checkout: experiments/s1007-bodice-roll
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2d5c19f686038124f1d8230f4ad84e4e3d2dca7d
+          path: observer
+          persist-credentials: false
+          sparse-checkout: experiments/s1007-shoulder-residual
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2dfd5bd4abd8ab936eb7bb9c2983bc71a9d19931
+          path: friction
+          persist-credentials: false
+          sparse-checkout: experiments/s1007-shoulder-friction
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: bac21cef927f6141d8d86a4e0f52b45a7a45d685
+          path: control
+          persist-credentials: false
+          sparse-checkout: experiments/s1007-shoulder
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5bd590edc5f60d742788e247836d4148d56fbbd3
+          path: physics
+          persist-credentials: false
+          sparse-checkout: experiments/s992-grow
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6ea5ba96c9600b7af8ddc610040915a1d09c6411
+          path: pinned
+          fetch-depth: 8
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/s939-cloth-touch
+            experiments/s955-doll
+            experiments/s974-sleeve
+            experiments/s974-fuller
+            experiments/s974-fuller-motion
+            experiments/s985-fuller-size
+            experiments/s987-rib-neck
+            experiments/s987-auto-grade
+      - name: Replay the exact .30 path once and test the held-out predictions
+        run: node source/experiments/s1007-bodice-roll/check.js observer friction control physics pinned
