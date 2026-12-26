@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>S939 · Cloth touch</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: dark; }
+    body { margin: 0; min-width: 320px; background: #171d20; color: #e8e9e3; font: 15px/1.45 system-ui, sans-serif; }
+    main { max-width: 1040px; margin: auto; padding: 20px; }
+    h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; }
+    p { margin: 0; color: #a8b2b2; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 15px 22px; margin: 18px 0 12px; }
+    label { display: flex; align-items: center; gap: 8px; }
+    select, button { padding: 7px 11px; border: 1px solid #4a5a5c; background: #253035; color: inherit; border-radius: 5px; font: inherit; cursor: pointer; }
+    button:hover, select:hover { border-color: #b5c5bc; }
+    button:disabled, select:disabled, input:disabled { opacity: .55; cursor: default; }
+    input[type="range"], input[type="checkbox"] { accent-color: #cfbf91; }
+    input[type="range"] { width: 115px; }
+    output { font-variant-numeric: tabular-nums; }
+    canvas { display: block; width: 100%; height: clamp(340px, 64vh, 640px); border: 1px solid #405053; border-radius: 6px; background: #212b2e; touch-action: none; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .readouts { margin: 12px 0 8px; display: flex; flex-wrap: wrap; gap: 8px 22px; font-variant-numeric: tabular-nums; }
+    .readouts span { color: #b8c3bf; }
+    .readouts strong { color: #f2e4bd; font-weight: 600; }
+    .note { font-size: 13px; margin-top: 7px; }
+    #state { min-height: 1.45em; }
+    @media (max-width: 560px) { main { padding: 12px; } .controls { gap: 10px 14px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>S939 · Cloth touch</h1>
+    <p>Drag to grab. Shift-drag or use two touch points to pinch and stretch.</p>
+    <div class="controls">
+      <label>Setup <select id="mode"><option value="flat">Held square</option><option value="cylinder">Cylinder drape</option></select></label>
+      <label title="Higher values make distance constraints more compliant">Stretch <input id="elasticity" type="range" min="0" max="100" value="45" aria-label="Elastic stretch"><output id="elasticity-value">45%</output></label>
+      <label title="Optional: one interior cell can be removed after sustained strain"><input id="tear" type="checkbox"> Enable one hole</label>
+      <button id="reset" type="button">Reset</button>
+      <button id="replay" type="button">Play tiny replay</button>
+    </div>
+    <canvas id="cloth" aria-label="Generated square cloth. Drag to grab, shift-drag or use two touch points to stretch."></canvas>
+    <div class="readouts" aria-label="Live simulation measurements">
+      <span>Peak edge ratio <strong id="ratio">—</strong></span>
+      <span>Minimum opacity <strong id="opacity">—</strong></span>
+      <span>Live faces <strong id="faces">—</strong></span>
+      <span>Step motion <strong id="motion">—</strong></span>
+      <span>Input → draw <strong id="latency">—</strong></span>
+      <span>Skipped ticks <strong id="skips">0</strong></span>
+    </div>
+    <p id="state" role="status" aria-live="polite">Ready.</p>
+    <p class="note">Thinning and bright pulled-edge threads are visual strain cues. A hole requires two actual mesh faces and their shared diagonal to be removed. Input timing is handler-to-canvas submission, excluding display latency.</p>
+  </main>
+  <script src="cloth.js"></script>
+  <script src="viewer.js"></script>
+</body>
+</html>

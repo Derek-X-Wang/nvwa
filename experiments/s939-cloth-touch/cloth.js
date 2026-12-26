@@ -1,0 +1,414 @@
+/* Original, dependency-free square cloth experiment. Coordinates are unitless. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.ClothTouch = api;
+})(globalThis, function () {
+  'use strict';
+
+  const GRID = 15;
+  const SIDE = 2.4;
+  const SPACING = SIDE / (GRID - 1);
+  const DT = 1 / 120;
+  const ITERATIONS = 7;
+  const CYLINDER_RADIUS = 0.63;
+  const SKIN = 0.025;
+  const CONTACT_RADIUS = CYLINDER_RADIUS + SKIN;
+  const CYLINDER_DRAW_HALF_LENGTH = 2.8; // extends beyond the interactive grip range
+  const GRAB_SPEED = 5; // units per simulated second
+  const TEAR_RATIO = 1.8;
+  const TEAR_TICKS = 4;
+  const ALPHA_MIN = 0.32;
+  const THIN_START = 1.08;
+  const THREAD_START = 1.12;
+  const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+  const index = (row, col) => row * GRID + col;
+  const edgeKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
+  const distance = (p, a, b) => {
+    a *= 3;
+    b *= 3;
+    return Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]);
+  };
+  const point = (p, vertex) => Array.from(p.subarray(3 * vertex, 3 * vertex + 3));
+  const delta = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const alphaForRatio = ratio => 0.98 - (0.98 - ALPHA_MIN) * clamp((ratio - THIN_START) / 0.72, 0, 1);
+  // XPBD compliance divided by dt². The slider changes only elastic distance
+  // resistance; it does not change time, gravity, grab motion or tear threshold.
+  const stretchAlpha = elasticity => 0.025 + 2.0 * elasticity * elasticity;
+
+  function projectCylinder(p, offset) {
+    const y = p[offset + 1];
+    const z = p[offset + 2];
+    const radius = Math.hypot(y, z);
+    if (radius < CONTACT_RADIUS) {
+      p[offset + 1] = radius > 1e-10 ? y * CONTACT_RADIUS / radius : CONTACT_RADIUS;
+      p[offset + 2] = radius > 1e-10 ? z * CONTACT_RADIUS / radius : 0;
+    }
+  }
+
+  // One distance constraint update, with accumulated multiplier within a tick.
+  // Zero inverse mass means a fixed anchor or a kinematic pinch.
+  function projectDistance(p, inverseMass, edge, alpha) {
+    const a = edge.a * 3;
+    const b = edge.b * 3;
+    const wa = inverseMass[edge.a];
+    const wb = inverseMass[edge.b];
+    if (wa + wb === 0) return;
+    const dx = p[b] - p[a];
+    const dy = p[b + 1] - p[a + 1];
+    const dz = p[b + 2] - p[a + 2];
+    const length = Math.hypot(dx, dy, dz);
+    if (length < 1e-10) return;
+    const dl = (edge.rest - length - alpha * edge.lambda) / (wa + wb + alpha);
+    edge.lambda += dl;
+    const scale = dl / length;
+    p[a] -= wa * scale * dx;
+    p[a + 1] -= wa * scale * dy;
+    p[a + 2] -= wa * scale * dz;
+    p[b] += wb * scale * dx;
+    p[b + 1] += wb * scale * dy;
+    p[b + 2] += wb * scale * dz;
+  }
+
+  class Cloth {
+    constructor({ mode = 'flat', elasticity = 0.45, tear = false, gravity = 6 } = {}) {
+      if (mode !== 'flat' && mode !== 'cylinder') throw new Error('invalid cloth mode');
+      this.mode = mode;
+      this.gravity = gravity;
+      this.elasticity = clamp(elasticity, 0, 1);
+      this.tearEnabled = tear;
+      this.tick = 0;
+      this.positions = new Float64Array(GRID * GRID * 3);
+      this.previous = new Float64Array(this.positions.length);
+      this.velocities = new Float64Array(this.positions.length);
+      this.baseMass = new Float64Array(GRID * GRID).fill(1);
+      this.inverseMass = this.baseMass.slice();
+      this.grabs = new Map();
+      this.cells = [];
+      this.tearEvent = null;
+      this.maxStep = 0;
+      this.gripError = 0;
+      this.targetLag = 0;
+
+      for (let row = 0; row < GRID; row++) {
+        for (let col = 0; col < GRID; col++) {
+          const v = index(row, col);
+          const x = col * SPACING - SIDE / 2;
+          // Equal undeformed square dimensions in both orientations.
+          const y = mode === 'flat' ? SIDE / 2 - row * SPACING : CONTACT_RADIUS + 0.015;
+          const z = mode === 'flat' ? 0 : row * SPACING - SIDE / 2;
+          this.positions.set([x, y, z], v * 3);
+          // In drape mode only the two ends of the central ridge are held.
+          const anchor = mode === 'flat' ? row === 0 : row === (GRID - 1) / 2 && (col === 0 || col === GRID - 1);
+          if (anchor) this.baseMass[v] = 0;
+        }
+      }
+      this.rest = this.positions.slice();
+      this.previous.set(this.positions);
+      this.inverseMass.set(this.baseMass);
+      for (let row = 0; row < GRID - 1; row++) {
+        for (let col = 0; col < GRID - 1; col++) {
+          const a = index(row, col);
+          const b = a + 1;
+          const c = a + GRID;
+          const d = c + 1;
+          // Alternate diagonals to avoid a single diagonal bias. Every live
+          // stretch edge is derived from these triangles.
+          const faces = (row + col) % 2 === 0 ? [[a, c, d], [a, d, b]] : [[a, c, b], [b, c, d]];
+          const keys = new Set();
+          for (const face of faces) {
+            for (let k = 0; k < 3; k++) keys.add(edgeKey(face[k], face[(k + 1) % 3]));
+          }
+          this.cells.push({ row, col, faces, keys, alive: true, over: 0 });
+        }
+      }
+      this.rebuildTopology();
+    }
+
+    setElasticity(value) {
+      if (Number.isFinite(value)) this.elasticity = clamp(value, 0, 1);
+    }
+
+    setTearEnabled(enabled) {
+      this.tearEnabled = Boolean(enabled);
+      for (const cell of this.cells) cell.over = 0;
+    }
+
+    rebuildTopology() {
+      this.faces = [];
+      this.edges = new Map();
+      for (const cell of this.cells) {
+        if (!cell.alive) continue;
+        for (const face of cell.faces) {
+          this.faces.push(face);
+          for (let k = 0; k < 3; k++) {
+            const a = Math.min(face[k], face[(k + 1) % 3]);
+            const b = Math.max(face[k], face[(k + 1) % 3]);
+            const key = edgeKey(a, b);
+            const existing = this.edges.get(key);
+            if (existing) existing.faces++;
+            else this.edges.set(key, { a, b, rest: distance(this.rest, a, b), lambda: 0, faces: 1 });
+          }
+        }
+      }
+      // A weak two-edge bending proxy. It can only follow live triangle edges,
+      // so a removed connection is never reintroduced by a bending link.
+      this.bends = [];
+      const addBend = (a, middle, b) => {
+        if (this.edges.has(edgeKey(a, middle)) && this.edges.has(edgeKey(middle, b))) {
+          this.bends.push({ a, b, rest: distance(this.rest, a, b), lambda: 0 });
+        }
+      };
+      for (let row = 0; row < GRID; row++) {
+        for (let col = 0; col < GRID; col++) {
+          const a = index(row, col);
+          if (col + 2 < GRID) addBend(a, a + 1, a + 2);
+          if (row + 2 < GRID) addBend(a, a + GRID, a + 2 * GRID);
+        }
+      }
+    }
+
+    beginGrab(id, vertex) {
+      if (this.grabs.size >= 2 || !Number.isInteger(vertex) || vertex < 0 || vertex >= this.baseMass.length ||
+          !this.baseMass[vertex] || this.grabs.has(id) ||
+          Array.from(this.grabs.values()).some(grab => grab.vertex === vertex)) return false;
+      const at = point(this.positions, vertex);
+      this.grabs.set(id, { vertex, target: at.slice(), applied: at });
+      return true;
+    }
+
+    moveGrab(id, target) {
+      const grab = this.grabs.get(id);
+      if (!grab || !target || target.length !== 3 || !Array.from(target).every(Number.isFinite)) return;
+      grab.target = [clamp(target[0], -2.6, 2.6), clamp(target[1], -2.8, 2.6), clamp(target[2], -2.6, 2.6)];
+      if (this.mode === 'cylinder') projectCylinder(grab.target, 0);
+    }
+
+    endGrab(id) {
+      this.grabs.delete(id);
+    }
+
+    edgeRatio(edge) {
+      return distance(this.positions, edge.a, edge.b) / edge.rest;
+    }
+
+    faceRatio(face) {
+      let ratio = 1;
+      for (let k = 0; k < 3; k++) {
+        const a = face[k];
+        const b = face[(k + 1) % 3];
+        ratio = Math.max(ratio, distance(this.positions, a, b) / distance(this.rest, a, b));
+      }
+      return ratio;
+    }
+
+    step() {
+      this.tick++;
+      this.previous.set(this.positions);
+      const p = this.positions;
+      this.inverseMass.set(this.baseMass);
+      for (const grab of this.grabs.values()) this.inverseMass[grab.vertex] = 0;
+      for (let v = 0; v < this.inverseMass.length; v++) {
+        if (!this.inverseMass[v]) continue;
+        const i = 3 * v;
+        this.velocities[i + 1] -= this.gravity * DT;
+        for (let k = 0; k < 3; k++) p[i + k] += this.velocities[i + k] * DT;
+      }
+      this.targetLag = 0;
+      for (const grab of this.grabs.values()) {
+        const travel = delta(grab.applied, grab.target);
+        const fraction = travel > 0 ? Math.min(1, GRAB_SPEED * DT / travel) : 0;
+        for (let k = 0; k < 3; k++) grab.applied[k] += (grab.target[k] - grab.applied[k]) * fraction;
+        if (this.mode === 'cylinder') projectCylinder(grab.applied, 0);
+        p.set(grab.applied, grab.vertex * 3);
+        this.targetLag = Math.max(this.targetLag, delta(grab.applied, grab.target));
+      }
+      const stretch = stretchAlpha(this.elasticity);
+      for (const e of this.edges.values()) e.lambda = 0;
+      for (const e of this.bends) e.lambda = 0;
+      for (let iteration = 0; iteration < ITERATIONS; iteration++) {
+        for (const e of this.edges.values()) projectDistance(p, this.inverseMass, e, stretch);
+        for (const e of this.bends) projectDistance(p, this.inverseMass, e, 8 + 6 * this.elasticity);
+        if (this.mode === 'cylinder') {
+          for (let v = 0; v < this.inverseMass.length; v++) {
+            if (this.inverseMass[v]) projectCylinder(p, 3 * v);
+          }
+        }
+      }
+      this.maxStep = 0;
+      for (let v = 0; v < this.baseMass.length; v++) {
+        const i = 3 * v;
+        const dx = p[i] - this.previous[i];
+        const dy = p[i + 1] - this.previous[i + 1];
+        const dz = p[i + 2] - this.previous[i + 2];
+        this.maxStep = Math.max(this.maxStep, Math.hypot(dx, dy, dz));
+        // Damp inertial motion. Fixed anchors are never integrated.
+        this.velocities[i] = this.baseMass[v] * dx / DT * 0.965;
+        this.velocities[i + 1] = this.baseMass[v] * dy / DT * 0.965;
+        this.velocities[i + 2] = this.baseMass[v] * dz / DT * 0.965;
+      }
+      this.gripError = 0;
+      for (const grab of this.grabs.values()) {
+        this.gripError = Math.max(this.gripError, delta(point(p, grab.vertex), grab.applied));
+      }
+      if (this.tearEnabled && !this.tearEvent) this.advanceTear();
+    }
+
+    advanceTear() {
+      let candidate = null;
+      let highest = TEAR_RATIO;
+      for (const cell of this.cells) {
+        // One interior cell only; no arbitrary edge or anchor breakage.
+        if (!cell.alive || cell.row === 0 || cell.col === 0 || cell.row === GRID - 2 || cell.col === GRID - 2) continue;
+        let ratio = 1;
+        for (const key of cell.keys) ratio = Math.max(ratio, this.edgeRatio(this.edges.get(key)));
+        cell.over = ratio >= TEAR_RATIO ? cell.over + 1 : 0;
+        // Strict comparison after the first candidate gives row-major ties.
+        if (cell.over >= TEAR_TICKS && (candidate === null || ratio > highest)) {
+          candidate = cell;
+          highest = ratio;
+        }
+      }
+      if (candidate === null) return;
+      const previousFaces = this.faces.length;
+      const oldEdges = new Set(this.edges.keys());
+      candidate.alive = false;
+      this.rebuildTopology();
+      this.tearEvent = {
+        tick: this.tick, row: candidate.row, col: candidate.col, ratio: highest,
+        overTicks: candidate.over, facesRemoved: previousFaces - this.faces.length,
+        edgesRemoved: Array.from(oldEdges).filter(key => !this.edges.has(key)),
+        boundary: Array.from(candidate.keys).filter(key => this.edges.has(key)),
+      };
+    }
+
+    metrics() {
+      let maxRatio = 1;
+      let sumTension = 0;
+      let threadEdges = 0;
+      let minRadius = Infinity;
+      let maxFreeRatio = 1;
+      for (const edge of this.edges.values()) {
+        const ratio = this.edgeRatio(edge);
+        maxRatio = Math.max(maxRatio, ratio);
+        sumTension += Math.max(0, ratio - 1);
+        if (ratio >= THREAD_START) threadEdges++;
+        if (this.inverseMass[edge.a] && this.inverseMass[edge.b]) maxFreeRatio = Math.max(maxFreeRatio, ratio);
+      }
+      if (this.mode === 'cylinder') {
+        for (let i = 0; i < this.positions.length; i += 3) {
+          minRadius = Math.min(minRadius, Math.hypot(this.positions[i + 1], this.positions[i + 2]));
+        }
+      }
+      return {
+        tick: this.tick, faces: this.faces.length, edges: this.edges.size,
+        maxRatio, meanTension: sumTension / this.edges.size, maxFreeRatio,
+        minAlpha: alphaForRatio(maxRatio), threadEdges,
+        maxStep: this.maxStep, gripError: this.gripError, targetLag: this.targetLag,
+        minRadius: this.mode === 'cylinder' ? minRadius : null,
+        tearTick: this.tearEvent ? this.tearEvent.tick : null,
+      };
+    }
+  }
+
+  // Same fixed-step input driver for the viewer and the hosted CPU replay.
+  // 30 settle, 48 ramp, 12 hold, 90 release (1.5 simulated seconds total).
+  const REPLAY_TICKS = 180;
+  const GRAB_TICK = 30;
+  const RAMP_TICKS = 48;
+  const RELEASE_TICK = 90;
+  class Replay {
+    constructor(cloth, load = 1) {
+      this.cloth = cloth;
+      this.load = load;
+      this.frame = 0;
+      const row = cloth.mode === 'flat' ? 8 : 10;
+      // The optional tear case puts two hard grips on one interior edge, so
+      // threshold dwell can be measured independently of rendering/opacity.
+      this.vertices = cloth.tearEnabled ? [index(row, 6), index(row, 7)] : [index(row, 5), index(row, 9)];
+      this.reach = cloth.tearEnabled ? 0.16 : 0.28;
+      this.origins = null;
+    }
+
+    next() {
+      if (this.frame >= REPLAY_TICKS) return false;
+      const cloth = this.cloth;
+      const frame = this.frame;
+      if (frame === GRAB_TICK) {
+        this.origins = this.vertices.map(v => point(cloth.positions, v));
+        cloth.beginGrab('replay-left', this.vertices[0]);
+        cloth.beginGrab('replay-right', this.vertices[1]);
+      }
+      if (frame >= GRAB_TICK && frame < RELEASE_TICK) {
+        const progress = clamp((frame - GRAB_TICK) / RAMP_TICKS, 0, 1) * this.load;
+        for (let i = 0; i < 2; i++) {
+          const target = this.origins[i].slice();
+          target[0] += (i === 0 ? -1 : 1) * this.reach * progress;
+          cloth.moveGrab(i === 0 ? 'replay-left' : 'replay-right', target);
+        }
+      }
+      if (frame === RELEASE_TICK) {
+        cloth.endGrab('replay-left');
+        cloth.endGrab('replay-right');
+      }
+      cloth.step();
+      this.frame++;
+      return true;
+    }
+  }
+
+  function runReplay(options = {}, load = 1) {
+    const cloth = new Cloth(options);
+    const replay = new Replay(cloth, load);
+    const frames = [];
+    while (replay.next()) {
+      frames.push({ ...cloth.metrics(), pinchSpan: distance(cloth.positions, ...replay.vertices) });
+    }
+    return { frames, tearEvent: cloth.tearEvent };
+  }
+
+  function compareReplay(options = {}) {
+    const control = runReplay(options, 0);
+    const loaded = runReplay(options, 1);
+    const held = RELEASE_TICK - 1;
+    const firstResponse = loaded.frames.findIndex((frame, i) => i >= GRAB_TICK &&
+      Math.abs(frame.pinchSpan - control.frames[i].pinchSpan) > 0.0001);
+    function summarize(run) {
+      return {
+        heldSpan: run.frames[held].pinchSpan,
+        heldMeanTension: run.frames[held].meanTension,
+        heldFreeRatio: run.frames[held].maxFreeRatio,
+        releasedSpan: run.frames.at(-1).pinchSpan,
+        peakRatio: Math.max(...run.frames.map(frame => frame.maxRatio)),
+        lowestAlpha: Math.min(...run.frames.map(frame => frame.minAlpha)),
+        maxVertexStep: Math.max(...run.frames.map(frame => frame.maxStep)),
+        maxGripError: Math.max(...run.frames.map(frame => frame.gripError)),
+        maxTargetLag: Math.max(...run.frames.map(frame => frame.targetLag)),
+        minRadius: options.mode === 'cylinder' ? Math.min(...run.frames.map(frame => frame.minRadius)) : null,
+        finalFaces: run.frames.at(-1).faces,
+        tearEvent: run.tearEvent,
+        samples: [GRAB_TICK - 1, GRAB_TICK + 1, held, RELEASE_TICK, REPLAY_TICKS - 1]
+          .map(i => run.frames[i]),
+      };
+    }
+    const idle = summarize(control);
+    const pull = summarize(loaded);
+    return {
+      options: { ...options }, dt: DT, ticks: REPLAY_TICKS,
+      firstResponseTicksAfterFirstNonzeroCommand: firstResponse < 0 ? null : firstResponse - (GRAB_TICK + 1) + 1,
+      control: idle, loaded: pull,
+      loadedMinusControl: {
+        heldSpan: pull.heldSpan - idle.heldSpan,
+        heldMeanTension: pull.heldMeanTension - idle.heldMeanTension,
+        releasedSpan: pull.releasedSpan - idle.releasedSpan,
+        maxVertexStep: pull.maxVertexStep - idle.maxVertexStep,
+      },
+    };
+  }
+
+  return {
+    Cloth, Replay, runReplay, compareReplay, projectDistance, stretchAlpha, alphaForRatio,
+    GRID, SIDE, SPACING, DT, CYLINDER_RADIUS, CONTACT_RADIUS, CYLINDER_DRAW_HALF_LENGTH, TEAR_RATIO, TEAR_TICKS,
+    ALPHA_MIN, THREAD_START, REPLAY_TICKS, GRAB_TICK, RELEASE_TICK, index, point, distance, edgeKey,
+  };
+});
