@@ -1,0 +1,25 @@
+name: Isolated s939 body transfer numeric check
+on:
+  push:
+    branches: [brain/nvwa-s939-morph-ci]
+permissions:
+  contents: read
+jobs:
+  body-transfer:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s939-morph-ci' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm exact source and runner identity
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Score V15 synthetic neutral fit, independent slider, and one-joint pose
+        run: python3 -B experiments/s939-body-transfer/run.py
+      - name: Confirm checkout remained clean
+        if: ${{ always() }}
+        run: test -z "$(git status --porcelain --untracked-files=all)"
