@@ -39,7 +39,7 @@ function retention(frame) {
 // All finite phases run forward. Keep the first failure of each class even
 // when another class fails earlier. Sampled crossings are not continuous CCD.
 function runPhase(doll, phase, context) {
-  const {view, provider, advance, targetAt, original, origin, element, measureBody, gradeAt} = context;
+  const {view, provider, advance, targetAt, original, origin, element, measureBody, gradeAt, interpolate} = context;
   assert.equal(doll.tick, phase.start);
   assert.ok(Number.isInteger(phase.end) && phase.end > phase.start);
   const startTargets = targets(doll);
@@ -48,6 +48,29 @@ function runPhase(doll, phase, context) {
     nonfinite: null, shoulder: null, retention: null};
   const frames = [];
   let lastSamplePositions = doll.positions.slice();
+  const playback = interpolate ? {samples:0,firstCrossing:null,firstFoldover:null,
+    bodyClearance:null,selfClearance:null,maximumCrossings:0} : null;
+  function auditPlayback(beforeTick, afterTick) {
+    for(const fraction of [.25,.5,.75]) {
+      const tick=beforeTick+(afterTick-beforeTick)*fraction;
+      const positions=Float64Array.from(lastSamplePositions,(v,i)=>v+fraction*(doll.positions[i]-v));
+      const world=Array.from({length:doll.mass.length},(_,id)=>Array.from(positions.subarray(3*id,3*id+3)));
+      // Only an isolated read view is changed. The physical state never
+      // passes through the interpolation, including on the return tracks.
+      const shadow=Object.assign(Object.create(doll),{tick,positions,parts:provider.at(tick).parts});
+      const solid=view.audit.solidAudit(shadow,world),self=view.audit.selfAudit(shadow,world);
+      const foldover=view.metrics.adjacentFoldover(shadow,element);
+      const hit=crossing({solid,self}), stamp={...clock(tick,phase,provider),beforeTick,afterTick,fraction};
+      if(hit)playback.firstCrossing??={...stamp,...hit};
+      if(foldover.count)playback.firstFoldover??={...stamp,...foldover};
+      playback.samples++;
+      playback.maximumCrossings=Math.max(playback.maximumCrossings,
+        ...Object.values(solid).map(s=>s.crossings),self.transverse,self.coplanar,self.boundary,foldover.count);
+      const gap=Math.min(...Object.values(solid).map(s=>s.clearanceLowerBound));
+      playback.bodyClearance=playback.bodyClearance===null?gap:Math.min(playback.bodyClearance,gap);
+      playback.selfClearance=playback.selfClearance===null?self.clearanceCapped:Math.min(playback.selfClearance,self.clearanceCapped);
+    }
+  }
   let maxEdgeRatio = 0;
   let minArea = null;
   const maximumTargetStep = {edges: 0, bends: 0};
@@ -70,6 +93,7 @@ function runPhase(doll, phase, context) {
     if (foldover.count) first.foldover ??= {...stamp, ...foldover};
     if (shoulders.some(side => !side.pass)) first.shoulder ??= {...stamp, shoulders};
     if (!retention(frame)) first.retention ??= {...stamp, neck: frame.neck, hem: frame.hem};
+    if(playback&&frames.length)auditPlayback(frames.at(-1).frame.tick,doll.tick);
     checkPath(lastSamplePositions, doll.positions, 'sample endpoints');
     lastSamplePositions = doll.positions.slice();
     frames.push(value);
@@ -134,7 +158,7 @@ function runPhase(doll, phase, context) {
   const report = {phase: phase.name, startTick: phase.start, expectedEndTick: phase.end,
     lastSolvedTick: doll.tick, lastSampleTick: last.frame.tick, sampleInterval: SAMPLE,
     sampleCount: frames.length, complete, releaseBlocked, geometryPass, fitPass,
-    first, geometry: summary.maxima, maxEdgeRatio, minArea, quiet, settled, recovery,
+    first, geometry: summary.maxima, maxEdgeRatio, minArea, quiet, settled, recovery, playback,
     bodyInputStart: startInput.bodySpec, bodyInputEnd: provider.at(doll.tick).bodySpec,
     bodyMeasuresStart: measureBody(startInput.bodySpec), bodyMeasuresEnd: measureBody(provider.at(doll.tick).bodySpec),
     targetChange, maximumTargetStep, maximumBodyCenterStep, maximumBodyRadiusStep,
@@ -156,7 +180,7 @@ function runPhase(doll, phase, context) {
 
 // Exact unmodified pinned no-growth source control. Carry the complete
 // actual tick-300 state into the new trajectory only after verification.
-function runExperiment(pinned, policy, emit, verifyRenderer) {
+function runExperiment(pinned, policy, emit, verifyRenderer, interpolate=false) {
   const control=pinned.stage2.runCut('reference',pinned.stage2.makeDoll('reference'));
   let entry,settledDoll,origin,settledReport;
   do {
@@ -191,7 +215,7 @@ function runExperiment(pinned, policy, emit, verifyRenderer) {
     for(const phase of phases) {
       const result=runPhase(doll,phase,{view,provider,advance,
         targetAt:tick=>gradeAt(provider.at(tick)).targets,original,origin,element,
-        measureBody:pinned.grade.measureBody,gradeAt});
+        measureBody:pinned.grade.measureBody,gradeAt,interpolate});
       reports.push(result.report);emit({case:name,...result.report});
       if(!result.report.complete)break;
     }
@@ -204,7 +228,7 @@ function runExperiment(pinned, policy, emit, verifyRenderer) {
   const grownSafe=growth.length===prepared.growthPhases.length&&growth.every(r=>r.geometryPass)&&growth.at(-1).settled;
   cases.push({name:'growth',complete:growth.length===prepared.growthPhases.length&&growth.every(r=>r.complete),
     endTick:settledDoll.tick,geometryPass:growth.every(r=>r.geometryPass),fitPass:growth.every(r=>r.fitPass),
-    exactTargetReturn:null,phases:growth.map(({phase,first,geometryPass,fitPass,settled})=>({phase,first,geometryPass,fitPass,settled}))});
+    exactTargetReturn:null,phases:growth.map(({phase,first,geometryPass,fitPass,settled,playback})=>({phase,first,geometryPass,fitPass,settled,playback}))});
   if(!grownSafe)return {complete:false,blocker:'partial growth did not reach geometrically safe settled state; no shrink or gesture admitted',cases};
   for(const [name,provider,phases] of [['shrink',prepared.plain,prepared.plainPhases],['gesture-shrink',prepared.motion,prepared.motionPhases]]) {
     const live=forkSettled(settledDoll);
@@ -216,7 +240,7 @@ function runExperiment(pinned, policy, emit, verifyRenderer) {
       isDeepStrictEqual(targets(live),initialTargets);
     cases.push({name,complete,endTick:live.tick,geometryPass:complete&&reports.every(r=>r.geometryPass),
       fitPass:complete&&reports.every(r=>r.fitPass),exactTargetReturn,
-      phases:reports.map(({phase,first,geometryPass,fitPass,recovery})=>({phase,first,geometryPass,fitPass,recovery}))});
+      phases:reports.map(({phase,first,geometryPass,fitPass,recovery,playback})=>({phase,first,geometryPass,fitPass,recovery,playback}))});
   }
   return {complete:cases.every(c=>c.complete),selected:policy.PREFLIGHT,fullThirtyPhysicallyTested:false,cases};
 }

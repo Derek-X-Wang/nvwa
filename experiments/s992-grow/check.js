@@ -104,7 +104,27 @@ function verifyRenderer(provider, garment, ticks) {
   assert.equal(requests.length,ticks.length);
   console.log('JOINT_SHARED_POSE '+JSON.stringify(ticks.map(tick=>({tick,pose:provider.at(tick).pose,growthPercent:provider.at(tick).growthPercent}))));
 }
-const report = runExperiment(pinned, policy, record => console.log('PHASE '+JSON.stringify(record)), verifyRenderer);
+const interpolate = process.argv[3] === '--interpolation';
+const report = runExperiment(pinned, policy, record => console.log('PHASE '+JSON.stringify(record)), verifyRenderer, interpolate);
+if (interpolate) {
+  // Bind this diagnostic to the already completed numerical experiment.
+  // The extra samples may not change the physical track or its classification.
+  assert.equal(report.complete,true);
+  const growth=report.cases.find(c=>c.name==='growth');
+  const shrink=report.cases.find(c=>c.name==='shrink');
+  const gesture=report.cases.find(c=>c.name==='gesture-shrink');
+  assert.deepEqual([growth.endTick,shrink.endTick,gesture.endTick],[840,1380,2940]);
+  assert.deepEqual([growth.geometryPass,shrink.geometryPass,gesture.geometryPass],[true,true,true]);
+  assert.deepEqual([growth.fitPass,shrink.fitPass,gesture.fitPass],[true,true,false]);
+  assert.equal(shrink.phases.at(-1).recovery.vertexRms,.0372228);
+  assert.equal(gesture.phases.at(-1).recovery.vertexRms,.0489686);
+  assert.equal(gesture.phases.find(p=>p.phase==='raise').first.shoulder.tick,1338);
+  const phases=report.cases.filter(c=>c.name!=='frozen-exact').flatMap(c=>c.phases.map(p=>({case:c.name,phase:p.phase,...p.playback})));
+  assert.ok(phases.every(p=>p.samples>0));
+  report.playback={numericReceipt:{sha:'5b4e80ef4dcb85e2116b19c34dfb05f329ad77a1',run:51977719699},
+    samples:phases.reduce((sum,p)=>sum+p.samples,0),pass:phases.every(p=>!p.firstCrossing&&!p.firstFoldover),phases};
+  console.log('PLAYBACK '+JSON.stringify(report.playback));
+}
 console.log('RESULT '+JSON.stringify(report));
 if (process.env.GITHUB_STEP_SUMMARY) {
   const lines = ['# S992③ live size-change experiment', '', `Source: ${process.env.GITHUB_SHA}`,
@@ -115,7 +135,8 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     lines.push(`| ${condition.name} | ${condition.endTick} | ${condition.complete} | ${condition.geometryPass} | ${condition.fitPass} | ${condition.exactTargetReturn} |`);
   }
   if (report.blocker) lines.push('', report.blocker);
+  if (report.playback) lines.push('', `Interpolated body/self geometry samples: ${report.playback.samples}, pass: ${report.playback.pass}.`);
   lines.push('', 'First sampled crossings, phase clocks, rank loss, and fit witnesses are in the numeric logs.');
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n')+'\n');
 }
-if (!report.complete || report.cases.some(c => c.name !== 'frozen-exact' && (!c.geometryPass || !c.fitPass || c.exactTargetReturn === false))) process.exitCode = 1;
+if (!report.complete || report.playback?.pass === false || report.cases.some(c => c.name !== 'frozen-exact' && (!c.geometryPass || !c.fitPass || c.exactTargetReturn === false))) process.exitCode = 1;
