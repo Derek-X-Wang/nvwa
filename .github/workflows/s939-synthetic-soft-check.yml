@@ -1,0 +1,69 @@
+name: Isolated synthetic soft-body CPU check
+on:
+  push:
+    branches: [brain/nvwa-s939-soft-ci]
+permissions:
+  contents: read
+jobs:
+  synthetic-soft:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s939-soft-ci' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm source and run eight standalone tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          toolchain=stable
+          if rustup toolchain list | grep -q '^1\.95\.0-'; then toolchain=1.95.0; fi
+          rustup run "$toolchain" rustc --version
+          printf 'CPU_ARCH=%s\n' "$(uname -m)"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/s939-target"
+          rustup run "$toolchain" cargo test --manifest-path experiments/86-s939-soft-xpbd/Cargo.toml --release --locked --offline -- --test-threads=1
+          rustup run "$toolchain" cargo build --manifest-path experiments/86-s939-soft-xpbd/Cargo.toml --release --locked --offline
+      - name: Numeric synthetic benchmark and replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/s939-target/release/nvwa-s939-soft-xpbd"
+          "$binary" zero-growth > "$RUNNER_TEMP/s939-zero.csv"
+          "$binary" growth --witness > "$RUNNER_TEMP/s939-growth.csv"
+          "$binary" growth > "$RUNNER_TEMP/s939-replay.csv"
+          cmp "$RUNNER_TEMP/s939-growth.csv" "$RUNNER_TEMP/s939-replay.csv"
+          echo 'REPLAY_CSV_EQUAL=1'
+          "$binary" press --witness > "$RUNNER_TEMP/s939-press.csv"
+          python3 - <<'PY'
+          import csv, os
+          from pathlib import Path
+          scratch = Path(os.environ['RUNNER_TEMP'])
+          modes = [('zero', [0, 180]), ('growth', [0, 15, 135, 180]), ('press', [0, 15, 90, 120, 195, 240])]
+          for mode, endpoints in modes:
+              with (scratch / f's939-{mode}.csv').open() as f:
+                  reader = csv.DictReader(f)
+                  fields = reader.fieldnames
+                  rows = list(reader)
+              print(f'METRICS {mode} ' + ','.join(fields))
+              for row in rows:
+                  if int(row['frame']) in endpoints:
+                      print(f'METRICS {mode} ' + ','.join(row[k] for k in fields))
+              for begin, end in zip(endpoints, endpoints[1:]):
+                  for body in (0, 1):
+                      phase = [r for r in rows if begin < int(r['frame']) <= end and int(r['body']) == body]
+                      maximum = lambda k: max(float(r[k]) for r in phase)
+                      minimum = lambda k: min(float(r[k]) for r in phase)
+                      angles = ' '.join(f'{region}_p95_deg={maximum(region + "_angle_p95_deg"):.9g} {region}_max_deg={maximum(region + "_angle_max_deg"):.9g}' for region in ('interface', 'rim', 'other'))
+                      print(f'PHASE_METRICS {mode} {begin} {end} body={body} '
+                            f'penetration_m={maximum("penetration_m"):.9g} closest_sample_gap_m={minimum("closest_sample_gap_m"):.9g} '
+                            f'inside_samples={maximum("inside_samples"):.0f} crossing_pairs={maximum("crossing_pairs"):.0f} '
+                            f'inverted_tets={maximum("inverted_tets"):.0f} min_j={minimum("min_elastic_j"):.9g} '
+                            f'abs_volume_error={max(abs(float(r["volume_error"])) for r in phase):.9g} {angles}')
+          PY
