@@ -1,0 +1,27 @@
+name: Isolated S955 analytic wrong-sheet supplement
+on:
+  push:
+    branches: [brain/nvwa-s955-fold-supplement]
+permissions:
+  contents: read
+jobs:
+  distinguish:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s955-fold-supplement' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm source and unchanged prior control tree
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:experiments/s939-body-transfer)" = 616315771d5811be0958b9fafd1d7a0b4e26e150
+          test "$(git rev-parse HEAD:experiments/s955-bilateral-fold)" = 8fd11a009728198ab648c6a7fb586d8e55f818b5
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Score close folded sheets and wide-gap control
+        run: python3 -B experiments/s955-wrong-sheet/run.py
+      - name: Confirm checkout remained clean
+        if: ${{ always() }}
+        run: test -z "$(git status --porcelain --untracked-files=all)"
