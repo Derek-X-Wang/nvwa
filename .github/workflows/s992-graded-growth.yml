@@ -1,0 +1,37 @@
+name: S992 isolated graded growth
+on:
+  push:
+    branches: [brain/nvwa-s992-graded-growth]
+    paths:
+      - '.github/workflows/s992-graded-growth.yml'
+      - 'experiments/94-s992-graded-growth/**'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  physics:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s992-graded-growth' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/90-s985-wall-lift
+            experiments/91-s986-wall-signal
+            experiments/94-s992-graded-growth
+      - name: Check one prescribed graded growth field and passive null
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          for source in experiments/94-s992-graded-growth/*.cjs; do
+            node --check "$source"
+          done
+          node experiments/94-s992-graded-growth/pin.cjs
+          node experiments/94-s992-graded-growth/check.cjs
