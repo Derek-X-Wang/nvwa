@@ -1,0 +1,58 @@
+name: S992 isolated offline body preview
+on:
+  push:
+    branches: [brain/nvwa-s992-body-preview]
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s992-body-preview' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+          fetch-depth: 10
+          sparse-checkout: experiments/s992-body-preview
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 0ffde4dcbb47644bc97bd3e99d279a60c054ae08
+          path: gate
+          persist-credentials: false
+          sparse-checkout: experiments/s992-separate-body
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6ea5ba96c9600b7af8ddc610040915a1d09c6411
+          path: grade
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/s939-cloth-touch
+            experiments/s955-doll
+            experiments/s974-sleeve
+            experiments/s974-fuller
+            experiments/s974-fuller-motion
+            experiments/s985-fuller-size
+            experiments/s987-rib-neck
+            experiments/s987-auto-grade
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5bd590edc5f60d742788e247836d4148d56fbbd3
+          path: policy
+          persist-credentials: false
+          sparse-checkout: experiments/s992-grow
+      - name: Build and verify isolated entry
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C source merge-base --is-ancestor 07becc97722c0d8b2e0d304cf88f8c10e7ebde93 HEAD
+          git -C source diff --name-only 07becc97722c0d8b2e0d304cf88f8c10e7ebde93 HEAD | while IFS= read -r f; do
+            case "$f" in experiments/s992-body-preview/*|.github/workflows/s992-body-preview.yml) ;; *) exit 1 ;; esac
+          done
+          for f in source/experiments/s992-body-preview/*.js; do node --check "$f"; done
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          node source/experiments/s992-body-preview/bundle.js gate grade policy "$temp/preview.html"
+          node source/experiments/s992-body-preview/check.js gate grade policy "$temp/preview.html" "$temp"

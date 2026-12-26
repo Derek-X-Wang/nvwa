@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Mannequin proportions</title>
+<style>
+  :root { color-scheme:light; font-family:system-ui,sans-serif; color:#283d3b; background:#f3f0e9; }
+  * { box-sizing:border-box; }
+  body { margin:0 auto; padding:24px; max-width:1240px; }
+  h1 { font-size:clamp(1.45rem,3vw,2.1rem); margin:0 0 8px; font-weight:650; }
+  p { line-height:1.5; margin:8px 0; }
+  .subtitle {color:#52625e; margin-bottom:22px;}
+  main {display:grid; grid-template-columns:minmax(230px,300px) minmax(0,1fr); gap:22px; align-items:start;}
+  .panel, .views, details {background:#fffdf8; border:1px solid #ddd9cf; border-radius:12px; padding:16px;}
+  .control {margin:0 0 21px;}
+  label {font-weight:600; display:flex; justify-content:space-between; gap:8px;}
+  output {font-variant-numeric:tabular-nums; overflow-wrap:anywhere; text-align:right;}
+  input {width:100%; accent-color:#3f7771; margin:12px 0 2px;}
+  .ends {display:flex; justify-content:space-between; color:#697772; font-size:.78rem;}
+  button {background:#355f5a; color:white; border:0; border-radius:7px; padding:11px 18px; font:inherit; cursor:pointer;}
+  button:disabled, input:disabled {opacity:.55;cursor:default}
+  :focus-visible {outline:2px solid #276c65; outline-offset:3px;}
+  #notice {min-height:3em; color:#805121; font-size:.9rem;}
+  .views {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; padding:12px;}
+  figure {margin:0; min-width:0;}
+  figcaption {font-size:.78rem; font-weight:650; text-align:center; padding:6px 0; color:#52625e;}
+  canvas {display:block; width:100%; aspect-ratio: .70; border-radius:6px; background:#f7f4ef;}
+  details {margin-top:16px;font-size:.9rem;}
+  summary {font-weight:600; cursor:pointer;}
+  dl {display:grid;grid-template-columns:minmax(0,1fr) auto; gap:6px 16px; margin:14px 0;}
+  dt {color:#52625e} dd {margin:0; text-align:right; font-variant-numeric:tabular-nums;}
+  #identity {overflow-wrap:anywhere; font-size:.75rem; color:#697772;}
+  #timing {font-size:.8rem; color:#52625e;}
+  @media(max-width:850px){main{grid-template-columns:1fr}.views{grid-template-columns:repeat(2,minmax(0,1fr));}body{padding:14px;}}
+</style>
+</head>
+<body>
+<header><h1>Mannequin proportions</h1><p class="subtitle">Change chest, waist and hip circumference on a synthetic mannequin. A larger waist also opens both arms.</p></header>
+<main>
+  <section class="panel" aria-label="Proportion controls">
+    <div class="control"><label for="chest">Chest <output id="chest-value" for="chest">0%</output></label><input id="chest" type="range" min="-15" max="15" step="any" value="0" disabled><div class="ends"><span>−15%</span><span>+15%</span></div></div>
+    <div class="control"><label for="waist">Waist <output id="waist-value" for="waist">0%</output></label><input id="waist" type="range" min="-15" max="15" step="any" value="0" disabled><div class="ends"><span>−15%</span><span>+15%</span></div></div>
+    <div class="control"><label for="hip">Hip <output id="hip-value" for="hip">0%</output></label><input id="hip" type="range" min="-15" max="15" step="any" value="0" disabled><div class="ends"><span>−15%</span><span>+15%</span></div></div>
+    <button id="reset" disabled>Reset to neutral</button>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <p id="timing" role="status">Opening preview…</p>
+  </section>
+  <section class="views" aria-label="Fixed camera comparison">
+    <figure><figcaption>Neutral · Front</figcaption><canvas id="neutral-front" aria-label="Neutral front view"></canvas></figure>
+    <figure><figcaption>Current · Front</figcaption><canvas id="current-front" aria-label="Current front view"></canvas></figure>
+    <figure><figcaption>Neutral · 45°</figcaption><canvas id="neutral-angle" aria-label="Neutral 45 degree view"></canvas></figure>
+    <figure><figcaption>Current · 45°</figcaption><canvas id="current-angle" aria-label="Current 45 degree view"></canvas></figure>
+  </section>
+</main>
+<details id="details">
+  <summary>Details · measurements and limits</summary>
+  <dl id="metrics"></dl>
+  <p>Change is measured at fixed central planes (Y = 0.64, 0.16, −0.51), excluding limbs. Shape changes also extend between planes. Each ellipsoid scales horizontally; heights remain fixed.</p>
+  <p>Allowed: finite numeric percentages −15% to +15%. Waist factor / chest factor ≤ 1.1989428584605075. Controls stop at the last valid tenth of a percentage point. Direct valid values may have finer precision.</p>
+  <p>Clearance is a sampled horizontal gap below Y = 0.18 and the shoulder connector, at 64 and 128 grid intervals. Forearm/hand gap uses 64 intervals. Thigh margin uses nine hip heights and 360 directions. Gap target ≥ 0.018 model units; thigh margin &gt; 0. Above-armhole connectors overlap even at neutral. These intersecting ellipsoid primitives have visible joins. Samples do not establish continuous collision freedom, human anatomy or garment fit.</p>
+  <p id="identity"></p>
+</details>
+<!-- INLINE -->
+</body>
+</html>
