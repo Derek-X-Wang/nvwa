@@ -209,6 +209,7 @@
         for(const f of this.faces)for(const part of this.parts) this.project(f,part);
       }
       for(let i=0;i<this.positions.length;i++)this.velocity[i]=(this.positions[i]-this.previous[i])/DT*.965;
+      this.observeTick?.(this.tick,this.contact.total,this.contact.faces,this.contact.up);
     }
   }
   return {Doll,shirt,bodyAt,pose,closest,box,overlap,toLocal,fromLocal,yawPoint,add,sub,scale,dot,cross,unit,clamp,mix,DT,GRAVITY,SKIN,STAGES,TICKS,MATERIALS};

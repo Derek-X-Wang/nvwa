@@ -19,7 +19,9 @@ const expected={
   '../s974-fuller/static.js':'9c14aac5e78bad1f4df455f5dc6b5dffd6a89407032aadae1081b4496d55371e',
 };
 for(const [file,sha] of Object.entries(expected)){
-  const original=source(file).replace('      this.observeProjection?.(this.tick,part.name,ids[0],ids[1],ids[2],w[0],w[1],w[2],...correction);\n','');
+  const original=source(file)
+    .replace('      this.observeProjection?.(this.tick,part.name,ids[0],ids[1],ids[2],w[0],w[1],w[2],...correction);\n','')
+    .replace('      this.observeTick?.(this.tick,this.contact.total,this.contact.faces,this.contact.up);\n','');
   assert.equal(hash(original),sha,file);
 }
 const renderer=source('../s974-sleeve/renderer.js');
@@ -69,7 +71,7 @@ const groups=['right arm/shoulder','left arm/shoulder','chest/torso','neck','oth
 const regions=['neck','right armhole','other'];
 const bucket=()=>Object.fromEntries(groups.map(g=>[g,Object.fromEntries(regions.map(r=>[r,{length:0,xyz:[0,0,0]}]))]));
 const phase=tick=>tick<=300?0:tick<=660?1:2;
-function observe(doll){
+function observe(doll,name){
   // The first 20 seam edges form the right cutout perimeter; their order
   // and identity are frozen by the garment fingerprint.
   const ring=[...new Set(doll.seams.slice(0,20).flat())];
@@ -82,15 +84,21 @@ function observe(doll){
   const neckRegion=adjacent(doll.neck),armRegion=adjacent(ring);
   const material=Array.from(doll.mass,(_,i)=>neckRegion.has(i)?'neck':armRegion.has(i)?'right armhole':'other');
   const byPhase=[bucket(),bucket(),bucket()],bySample=new Map();
-  let sampleEnd=0,interval=null,lastTick=0,yaw=0,total=0,count=0;
+  let sampleEnd=0,interval=null,completedTick=0,projectionTick=0,yaw=0,total=0,count=0,up=0;
+  let firstNonzero=null,nonzeroTicks=0,zeroTicks=0,tick6=null;
+  function intervalAt(tick){
+    const end=Math.ceil(tick/6)*6;
+    if(end!==sampleEnd){sampleEnd=end;interval=bucket();bySample.set(end,interval);}
+    return interval;
+  }
   // Only scalar copies enter this callback, after the solver has applied
   // its original correction. No references to solver arrays enter it.
   doll.observeProjection=(tick,part,a,b,c,wa,wb,wc,x,y,z)=>{
-    if(tick!==lastTick){lastTick=tick;yaw=api.pose(tick,trial.RETURN_ARM).yaw;total=0;count=0;}
-    const end=Math.ceil(tick/6)*6;
-    if(end!==sampleEnd){sampleEnd=end;interval=bucket();bySample.set(end,interval);}
+    assert.equal(tick,completedTick+1,'projection outside active solver tick');
+    if(tick!==projectionTick){projectionTick=tick;yaw=api.pose(tick,trial.RETURN_ARM).yaw;}
+    const interval=intervalAt(tick);
     const g=group(part),xyz=api.yawPoint([x,y,z],-yaw),length=Math.hypot(x,y,z);
-    total+=length;count++;
+    total+=length;count++;up+=y;
     for(const [id,w] of [[a,wa],[b,wb],[c,wc]]){
       const region=material[id];
       for(const target of [byPhase[phase(tick)][g][region],interval[g][region]]){
@@ -99,10 +107,33 @@ function observe(doll){
       }
     }
   };
+  // The independent end-of-step witness runs exactly once even when
+  // there were no projection events. Compare every tick to the solver's
+  // already-computed scalar totals before clearing the observer's counters.
+  doll.observeTick=(tick,solverTotal,solverCount,solverUp)=>{
+    assert.equal(tick,completedTick+1,'missing or duplicate solver tick');
+    assert.equal(total,solverTotal,'projection magnitude mismatch');
+    assert.equal(count,solverCount,'projection event count mismatch');
+    assert.equal(up,solverUp,'projection Y mismatch');
+    intervalAt(tick);
+    if(count===0){
+      assert.equal(total,0);
+      assert.equal(up,0);
+      zeroTicks++;
+    }else{
+      assert.ok(total>0);
+      nonzeroTicks++;
+      firstNonzero??=tick;
+    }
+    if(tick===6){
+      tick6={events:count,magnitude:total,up};
+      if(name==='original')assert.deepEqual(tick6,{events:0,magnitude:0,up:0});
+    }
+    completedTick=tick;
+    total=0;count=0;up=0;
+  };
   function read(f){
-    assert.equal(lastTick,f.tick||0);
-    assert.equal(round(total),round(doll.contact.total));
-    assert.equal(count,doll.contact.faces);
+    assert.equal(completedTick,f.tick,'missing independent solver tick');
     const center=api.scale(ring.map(v=>api.yawPoint(Array.from(doll.positions.subarray(3*v,3*v+3)),-f.pose.yaw))
       .reduce(api.add,[0,0,0]),1/ring.length).map(round);
     // Body coordinates are inverse yaw about the same origin as bodyAt.
@@ -110,7 +141,15 @@ function observe(doll){
     const neck=f.sides.map(s=>delta(s.center,[0,.94,0]));
     return {tick:f.tick,neck,ring:center,tilt:f.tiltY};
   }
-  return {read,byPhase,bySample};
+  function coverage(){
+    assert.equal(completedTick,900);
+    assert.equal(zeroTicks+nonzeroTicks,900);
+    assert.ok(firstNonzero!==null&&nonzeroTicks>0,'no observed nonzero contact');
+    assert.ok(tick6,'missing tick 6 witness');
+    assert.equal(bySample.size,150);
+    return {tick6,solverTicks:completedTick,zeroTicks,nonzeroTicks,firstNonzero};
+  }
+  return {read,byPhase,bySample,coverage};
 }
 const traces=Object.fromEntries(trial.NAMES.map(name=>[name,{digest:crypto.createHash('sha256'),samples:[],stages:0}]));
 let previous=-6;
@@ -132,7 +171,7 @@ for(const event of trial.replay()){
     assert.equal(f.tick,event.tick);
     assert.deepEqual(s.doll.parts,api.bodyAt(f.tick,trial.RETURN_ARM,trial.BODY_SPECS[s.name]));
     assert.deepEqual(f.pose,api.pose(f.tick,trial.RETURN_ARM));
-    if(event.tick===0)t.observer=observe(s.doll);
+    if(event.tick===0)t.observer=observe(s.doll,s.name);
     t.digest.update(JSON.stringify(shared(s.name,f))+'\n');
     const row=t.observer.read(f);
     if(event.tick>=660)t.samples.push(row);
@@ -147,6 +186,7 @@ for(const [name,t] of Object.entries(traces)){
   assert.equal(t.samples.length,41);
   assert.equal(t.digest.digest('hex'),sampleHashes[name],name+' historical shared fields');
   console.log('SHARED_FIELDS_EQUAL '+name+' 151/151 samples, 2/2 stages '+sampleHashes[name]);
+  console.log('OBSERVER_COVERAGE '+JSON.stringify({name,...t.observer.coverage()}));
   const pre=t.samples[0];
   for(const row of t.samples){
     row.motion=row.neck.map((p,i)=>delta(p,pre.neck[i]));
