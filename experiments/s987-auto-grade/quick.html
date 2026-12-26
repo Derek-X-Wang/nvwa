@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Automatic garment grade · full-motion comparison</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#253a37;background:#f5f1e9}*{box-sizing:border-box}body{margin:0}main{max-width:1160px;margin:auto;padding:18px}h1{font-size:23px;margin:0 0 8px}p{margin:7px 0}.history{color:#823b2b;font-weight:650;font-size:13px}.advisory{color:#76532b;font-weight:650;font-size:13px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.pair.single{grid-template-columns:1fr}.panel{min-width:0;background:#fffdf9;border:1px solid #c8c3ba;border-radius:8px;overflow:hidden}.panel h2{font-size:15px;margin:10px 12px 6px}.panel canvas{display:block;width:100%;height:min(53vh,530px);background:#f7f4ef}.result{margin:8px 12px;font-size:13px;font-weight:650}.controls{display:flex;align-items:center;gap:8px;margin:12px 0;flex-wrap:wrap}button{font:inherit;background:#273e3a;color:white;border:0;border-radius:5px;padding:8px 12px;cursor:pointer}button:disabled{opacity:.45;cursor:default}input[type=range]{accent-color:#356c66;flex:1;min-width:120px}output{font-variant-numeric:tabular-nums}#stage{font-weight:650;font-size:14px}.timing{font-size:12px;color:#4f625e}details{border-top:1px solid #c8c3ba;margin-top:12px;padding-top:12px}summary{cursor:pointer;font-weight:650}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 system-ui,sans-serif;background:#fffdf9;padding:10px;border-radius:6px}.marks{display:flex;gap:5px;flex-wrap:wrap}.marks button{font-size:12px;padding:5px 8px;background:#657773}@media(max-width:600px){main{padding:8px}.pair{gap:5px}.panel h2{font-size:13px;margin:8px}.panel canvas{height:42vh}.result{margin:6px 8px;font-size:11px}}
+</style></head><body><main>
+<h1>Automatic garment grade · full motion</h1>
+<p class="history">Stage 1 rib reference · FIT FAIL (unchanged)</p>
+<p class="advisory">0.12 right-neck travel is advisory for this new demo only.</p>
+<p id="body-size" class="timing"></p>
+<div class="pair" id="pair">
+  <section class="panel"><h2>Stage 1 rib reference</h2><canvas id="reference-scene" aria-label="Pinned Stage 1 rib prototype on original body"></canvas><p class="result" id="reference-result"></p></section>
+  <section class="panel"><h2>Automatic grade · measured fuller body</h2><canvas id="auto-scene" aria-label="Automatic grade on measured synthetic fuller body"></canvas><p class="result" id="auto-result"></p></section>
+</div>
+<div class="controls"><button id="play" disabled>Play</button><input type="range" id="time" min="0" max="0" value="0" disabled aria-label="Shared replay frame"><output id="clock">0.00 s</output></div>
+<p id="stage" role="status">Loading precomputed replay…</p>
+<div class="marks"><button data-tick="0" disabled>Release</button><button data-tick="300" disabled>Settled</button><button data-tick="540" disabled>30° turn</button><button data-tick="660" disabled>Pre-lift</button><button data-tick="900" disabled>75° raise</button><button data-tick="1080" disabled>Hold</button><button data-tick="1200" disabled>Lowering</button><button data-tick="1320" disabled>Lowered</button><button data-tick="1500" disabled>Rest</button></div>
+<p id="timing" class="timing"></p>
+<details id="details"><summary>Details · fit checks and comparison</summary>
+<p>All distances are model units. Body girths are horizontal central-ellipsoid union sections excluding arms; garment dimensions are virtual uncut polygonal pattern planes. Body and grade change together; skeleton, motion, shoulder references, collar rule, camera, and lighting are shared. Stage 1 reference coordinates are reused from its verified private file. The unchanged Stage 1 show checks apply. The picture interpolates precomputed cloth samples every 0.05 s and uses the same analytic collider return pose. If a cut stops at a blocker, its picture retains the last actual sample.</p>
+<pre id="summary"></pre><h3>Selected sample</h3><pre id="sample"></pre><h3>All phase evidence</h3><pre id="phase-evidence"></pre><p id="source"></p>
+</details>
+<!-- INLINE_REPLAY -->
+</main></body></html>

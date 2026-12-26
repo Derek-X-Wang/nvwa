@@ -1,0 +1,25 @@
+name: S987 automatic grade show experiment
+on:
+  push:
+    branches: [brain/nvwa-s987-auto-grade]
+permissions:
+  contents: read
+jobs:
+  show:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s987-auto-grade' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Verify exact clean source and historical Stage 1 paths
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          git diff --exit-code afa7b7112895dea07542b3bbdde8e406e1b3510e -- .github/workflows/s985-fuller-size-check.yml .github/workflows/s987-rib-neck-show.yml experiments/s939-cloth-touch experiments/s955-doll experiments/s974-sleeve experiments/s974-fuller experiments/s974-fuller-motion experiments/s985-fuller-size experiments/s987-rib-neck
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Measure body, construct automatic grade, and record full-motion evidence
+        run: node experiments/s987-auto-grade/check.js
