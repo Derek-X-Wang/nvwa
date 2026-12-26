@@ -1,0 +1,28 @@
+name: S987 rib neckline show experiment
+on:
+  push:
+    branches: [brain/nvwa-s987-rib-neck]
+permissions:
+  contents: read
+jobs:
+  show:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s987-rib-neck' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Verify clean exact source and frozen historical files
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          git diff --exit-code 412148ca890c6e2ada8bcaed09834f4ffababe62 -- \
+            .github/workflows/s985-fuller-size-check.yml \
+            experiments/s939-cloth-touch experiments/s955-doll experiments/s974-sleeve \
+            experiments/s974-fuller experiments/s974-fuller-motion experiments/s985-fuller-size
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Record full-motion safety and fit evidence
+        run: node experiments/s987-rib-neck/check.js
