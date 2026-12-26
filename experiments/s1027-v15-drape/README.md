@@ -175,3 +175,54 @@ matched unchanged-body branch, 240-step hold and existing diagnostics are
 executed without changing their code, inputs, thresholds or rest size. There
 is one standard hosted numerical job, one candidate, and no retry or visual
 trial. This follows the public V15 swatch evidence only.
+
+## Conditional continuation receipt (early diagnostic pass)
+
+Exact source `8e0db95904526f6ae5c4dc735523d3047dbd7b22`, hosted run
+[52025039102](https://github.com/Derek-X-Wang/nvwa/actions/runs/52025039102),
+success on the standard Ubuntu runner. All five checkouts remained clean.
+The old six-second state SHA-256 and every preregistered numerical receipt
+matched exactly. Its original quiet failure is still recorded above.
+
+| Half-second ending at | Max displacement (mm) | Max cloth point |
+| --- | ---: | ---: |
+| 4.5 s | 18.5344 | 673 |
+| 5.0 s | 13.1187 | 692 |
+| 5.5 s | 9.4696 | 672 |
+| 6.0 s | 6.3714 | 692 |
+| 6.5 s | 4.4146 | 672 |
+| 7.0 s | 3.0570 | 672 |
+| 7.5 s | 2.1283 | 692 |
+| 8.0 s | 1.5049 | 692 |
+
+The first four maxima were strictly decreasing, with a 65.6239% reduction
+from the first to last. The same live state therefore advanced, and passed
+two consecutive quiet windows at step 960 (8 s). The exact complete fork was
+verified, including position, velocity and previous-position SHA-256 values
+reported in `LIVE_FORK`. No reset or earlier growth occurred. The original
+360-step moving and static continuations each completed their additional
+240-step hold.
+
+| Quantity | Moving V15 | Static V15 |
+| --- | ---: | ---: |
+| Steps from fork | 600 | 600 |
+| Sampled collision audits from fork | 50 | 50 |
+| Successful body contact projections | 46,675 | 47,775 |
+| Maximum edge/rest ratio | 1.036056 | 1.035610 |
+| Final half-second maximum drift (mm) | 0.6609 | 0.1129 |
+
+The 80 settling audits and 100 fork audits all completed with zero sampled
+body/cloth and nonincident cloth self crossings. Closed-body inside counts
+were zero at every checked boundary. The moving branch had 28,513 actual
+body triangle contact projections during growth. All top support and body
+coordinate checks passed, and original rest and endpoint body hashes were
+unchanged. Rest size stayed fixed.
+
+At growth end, same-material-point moving versus static response was max
+8.6210 mm, RMS 3.5596 mm and maximum forward displacement 8.5246 mm. After
+the two-second hold it was max 8.7704 mm, RMS 4.4417 mm and maximum forward
+displacement 8.6828 mm. Both hold quiet results met the unchanged thresholds.
+These measurements establish a physical response of one procedural rectangular
+swatch to the modest fixed-pose V15 mesh growth. They carry no garment fit or
+visual assessment. The prior outfit red result and full-motion/shoulder red
+results remain unchanged. Native Mac and visual playback were not run.
