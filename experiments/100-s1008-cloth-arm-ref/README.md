@@ -72,3 +72,53 @@ The differences from Ubuntu are printed as information, never as a match.
 
 The requested kb skill is not installed at its known paths. Reused instead: the
 player's replay method, and the `macos-15` finding from the portable check.
+
+## Result
+
+Source `0700e2dd266eb968756b56689eb90bb35bc407a3`, two fresh machines, both pass, all 43 record lines
+identical. `mac-reference.txt` is that text, SHA-256
+`9a506c92e47ea9393fdf939bb907ad83d02150c9e6ebea0589b8eb4e72e71f56`.
+
+| | [run 52008103671](https://github.com/Derek-X-Wang/nvwa/actions/runs/52008103671) | [run 52008105763](https://github.com/Derek-X-Wang/nvwa/actions/runs/52008105763) |
+| --- | --- | --- |
+| Physical: wall gates / proof gates | 8 of 8 / 13 of 13 | 8 of 8 / 13 of 13 |
+| Physical: shown pairs checked | 2282; 0 crossings, 0 inside, 0 self | same |
+| Smallest shown gap / largest stretch | .008996 / 3.56% | same |
+| First drawing, network off | .94 s | .79 s |
+| Warm-up launch, not judged | 2.43 s | 2.05 s |
+| Play speed / pictures drawn each second | 60.0 / 10 | 59.5 / 14 |
+
+| Identity | Value |
+| --- | --- |
+| Shown frames | `2bbf68b957c220083f16b747072236d35b3cdc3972d82dea8c3e87dea4cfd790` |
+| Page, 24,099,439 bytes | `338fef52493ac0f6a973db3edf03defbc7c007108c6a607e0f88e8866f8ae063` |
+| Returned gap | .030000664817510136, the value the owner's Mac printed earlier |
+
+Against Ubuntu, for information: 31 of 38 printed lines are the same text. The
+other 7 all belong to the cloth over the moving bodies, including one near
+count of 43 instead of 42. These are two references, not one.
+
+## Limits
+
+- Tested: macOS 15.8.3, Apple M1 (Virtual), Node 22.24.0, V8
+  12.4.254.21-node.57, Chrome 159.0.8154.59. Both machines used the same image.
+- The owner's Mac has macOS 27.0.1 and Node 22.22.0, V8 12.4.254.21-node.33. It
+  is the same V8 family but not the same build or system. Only its returned gap
+  is known to agree. The cloth part never ran there. Its default Node 24 is
+  another V8 family and is refused.
+- `--private` has not been run. If the owner's Mac gives any other digit, it
+  writes nothing and that is the answer.
+- Checks are at computed moments only. No person has looked at the page. This is
+  one synthetic square, not a garment; the shoulder garment stays FIT FAIL / HOLD.
+
+## Next, not started
+
+Needs an independent review and then an explicit packaging slot. Use six clean
+checkouts (this folder and the five pins) and Node 22, once, network off:
+
+```sh
+S1008_PACKAGE_SLOT=granted node source/experiments/100-s1008-cloth-arm-ref/native.cjs \
+  --private player proof wall cloth audit /private/owner-only/s1008-cloth-player-mac.html
+```
+
+Do not edit `native.cjs` before that: its own hash is part of the page.
