@@ -44,7 +44,11 @@ const browserEdits=[
   ["fs.mkdtempSync('/dev/shm/cloth-player-')","fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'cloth-player-'))"],
   ["'--use-angle=swiftshader',\n    '--enable-unsafe-swiftshader',","'--use-angle=metal',\n    '--disable-software-rasterizer',"],
   ["'--no-first-run',","'--no-first-run','--use-mock-keychain',"]];
-const loadBrowser=root=>load(path.join(root,'experiments/98-s1008-cloth-player/browser-check.cjs'),browserEdits).browserCheck;
+// The first Chrome start on a new virtual Mac is slow by itself. One warm-up
+// prints its time; every judged launch keeps the frozen 3 s limit.
+const WARM=["    assert.ok(initial.firstVisibleMs<3000,JSON.stringify({gate:'first drawing',ms:initial.firstVisibleMs}));\n",
+  "    console.log('WARM_UP_NOT_JUDGED',JSON.stringify({firstVisibleMs:initial.firstVisibleMs,limit:3000}));\n"];
+const loadBrowser=(root,warm)=>load(path.join(root,'experiments/98-s1008-cloth-player/browser-check.cjs'),[...browserEdits,...(warm?[WARM]:[])]).browserCheck;
 const proofEdits=hosted=>[
   // Hand over what main() already holds instead of exiting, as the player does.
   [`  if(firstFailing)process.exitCode=1;
@@ -153,7 +157,7 @@ async function main() {
   const player=loadPlayer(roots.player);
   if(mode==='--preflight'){
     const packed=player.synthetic(),{page,meta}=player.makePage(packed,'made-up scene');
-    await loadBrowser(roots.player)(page,meta,player.expected(page,packed.layout),'PREFLIGHT');
+    for(const warm of [true,false])await loadBrowser(roots.player,warm)(page,meta,player.expected(page,packed.layout),warm?'WARM_UP':'PREFLIGHT');
     return;
   }
 
@@ -187,5 +191,5 @@ async function main() {
   if(hosted)await loadBrowser(roots.player)(page,meta,player.expected(page,packed.layout),'MAC_PLAYER');
   else{fs.writeFileSync(output,page,{flag:'wx',mode:0o600});console.log('WRITTEN',output);}
 }
-module.exports={PINS,loadPlayer,loadBrowser,browserEdits,proofEdits,seam,samePhysicalTerms,compareUbuntu,checkGuards,plain};
+module.exports={PINS,loadPlayer,loadBrowser,proofEdits,seam,samePhysicalTerms,compareUbuntu,checkGuards,plain};
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1;});

@@ -47,11 +47,20 @@ The differences from Ubuntu are printed as information, never as a match.
    while the repository is public. The page must also pass the browser check
    there. A made-up scene tests page and browser before anything is computed;
    only that step may be repaired.
-2. The same commit runs again on a fresh machine through the `-repeat` branch.
+2. The same commit runs independently on a second fresh machine through the
+   `-repeat` branch. The runs may overlap; neither sees the other.
    All `MAC` lines must be identical.
-   - Used once. `fb27269`, [run 52007674817](https://github.com/Derek-X-Wang/nvwa/actions/runs/52007674817),
-     stopped at the made-up scene: first drawing 3.85 s in software, limit 3 s.
-     The limit stays; Chrome now draws through Metal. Nothing was computed.
+   - Repaired twice, before anything was computed. `fb27269`
+     ([run 52007674817](https://github.com/Derek-X-Wang/nvwa/actions/runs/52007674817)) and `992a947`
+     ([run 52007783251](https://github.com/Derek-X-Wang/nvwa/actions/runs/52007783251)) stopped at the made-up
+     scene: first drawing 3.85 s in software and 3.78 s through Metal, limit 3 s.
+   - `d7251cb` ([run 52007911604](https://github.com/Derek-X-Wang/nvwa/actions/runs/52007911604)) only timed four
+     launches in one job: 3.57, 1.95, 2.34 and .64 s. The first Chrome start
+     on a new virtual Mac is slow; every other page check passed in all four.
+   - So one warm-up launch comes first. Its time is printed and not judged. The
+     made-up scene and the real page both keep the 3 s limit after it. The
+     Ubuntu page was also measured after an earlier launch. A page opened by a
+     cold Chrome on such a machine does take more than 3 s.
 3. If a gate, a frame check or the repeat fails, stop. No solver edit, no
    tolerance, no export.
 4. Only text stays, in the run logs. The page and browser profile exist in the
