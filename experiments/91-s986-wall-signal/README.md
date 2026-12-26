@@ -16,8 +16,29 @@ New physical measures are computed from current signed tetra volumes and centroi
 
 On the standard free hosted Ubuntu runner, the reference job uses the pinned checkout action and built-in Node, branch-scoped push, no installation, artifacts, caches or uploads. It emits numeric summaries only. The geometry-candidate input and run are deferred until the minimal geometry is settled. No static reference, KKT or energy criterion is part of this bench.
 
+## Hosted reference receipt
+
+[Run 51964784589](https://github.com/Derek-X-Wang/nvwa/actions/runs/51964784589) passed on `17313623d00b4d5d8d1f860f02e7191d629e08c6` in 1m16s on the standard Ubuntu runner. Both 601-state trajectories and the negative controls passed. This repeats the historical 1.8× material-centroid lift and pole lift to within 1e-5 units. It is the shallow comparison only.
+
+| Held measure | Contact on | Contact off |
+| --- | ---: | ---: |
+| Actual lower volume / rest volume | 1.8008885335943106 | 1.8015634079750003 |
+| Upper whole rest height | 1.3 | 1.3 |
+| Upper material-centroid lift | .04504176650559044 | 2.0872192862952943e-14 |
+| Upper actual-volume-centroid lift | .045217075867472145 | 2.142730437526552e-14 |
+| Upper actual-volume-centroid lift / rest height | .03478236605190165 | 1.6482541827127323e-14 |
+| Upper top-pole lift | .037867113803944585 | -1.4432899320127035e-14 |
+| Upper load | 2.139610373349723 | 0 |
+| Upper patch normal RMS (radians) | .08419971190423124 | .25077636461953234 |
+| Upper patch dihedral RMS (radians) | .11195735364290242 | .2845894330073685 |
+| Upper patch plane RMS | .0047726598491219735 | .009926316976070224 |
+
+The contact patch has area .011783646394504008, projected area .01114180262038198, 15 faces and 16 shared edges. Its free cap has area .9289006340850944, mean outward displacement -.0057648703913783465, mean upward displacement .050791351557050425, outward/upward area fraction .2809402429938379, and maximum outward/upward displacements .012394173351914173 and .0742340074473925. The patch flattening criterion passes, and the free-cap mean outward/upward criterion fails. The 3× growth and 25% centroid targets remain unproved.
+
+Contact-on minimum sampled gap 9.999999997858944e-8, zero true crossings, self crossings, inversions or anchor/wall violations; minimum output determinant .8002585424391795 and intermediate determinant .5520701270749111. Its maximum moving-target volume errors were .0006668607421338457 and .0006178140515156194 as fractions. Last-half-second maximum drift 3.4156922605388366e-9, speed 2.1234986766180774e-8, minimum centroid rise fraction .03478236574625631, final maximum rest residual 2.8159346456504524e-7. The contact-off minimum gap was -.14535327504086887 with up to 50 intentional crossing pairs and upper maximum nodal residual 6.441752815387556e-13. Both recovered and separated.
+
 ## Presentation outline after numerical signal
 
-1. Budget a small set of independently settled, fully gated sizes, starting at rest and including the accepted 3× actual-volume state. Use intermediate settled target sizes to fill only intervals needed by the swept-interpolation checks. Reuse the same accepted topology and fixed wall attachments. Keep the exact actual and target volume of every settled size in the package metadata.
-2. Test each proposed interpolated interval before exposing any slider stop. At sampled slider points check signed tetra volumes, actual-vs-interpolated target volume error, wall/anchor positions, body gap and true crossings. Test forward and reverse traversal; refine or reject intervals that fail. Establish a conservative swept guarantee or explicitly report sample spacing and any unresolved between-sample gap. Every intermediate stop must use the same checked interpolation rule.
+1. Budget an initial five independently settled sizes at target ratios 1, 1.5, 2, 2.5 and 3 once the 3× candidate passes. Intermediate sizes retain all applicable physical safety/settling gates; the contact/shape signal must be preserved at the accepted endpoint. Refine only intervals that fail the swept-interpolation checks. Reuse the same accepted topology and fixed wall attachments. Keep the exact actual and target volume of every settled size in the package metadata.
+2. Test each proposed piecewise-linear nodal interval before exposing any slider stop. Use at least 17 evenly spaced points per interval for the full sampled gap, true crossing and geometry checks, including reverse traversal and non-key stops. The signed determinant of each linearly interpolated tet is cubic; evaluate its extrema as well as endpoints, and evaluate the cubic total volume against the linearly interpolated target. The wall and fixed-node coordinates remain valid by linear interpolation of valid endpoints. For continuous self/interbody crossings use conservative space-time bounds and refine unresolved intervals; a sampled test alone cannot certify an arbitrary intermediate stop. Every intermediate stop must use the same tested interpolation rule, with unresolved intervals explicitly blocked from a full sweep claim.
 3. Only after the numerical and interpolation signals, build the standalone offline playback. Fixed 45° default view, pure side-view toggle, solid colors, subtle facets, stable wall and camera framing. No shape solver in the player. Budget geometry and embedded data so opening to first rendered frame takes less than 3 seconds offline. Verify offline opening, arbitrary intermediate stops, both camera positions and correct solids in the authorized shared presentation slot. Preserve the exact geometry-source and track identity. No local generation, viewing or publishing before the slot is granted.
