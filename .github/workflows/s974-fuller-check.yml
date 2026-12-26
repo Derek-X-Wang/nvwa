@@ -1,0 +1,69 @@
+name: S974 fuller mannequin static fit
+on:
+  push:
+    branches: [brain/nvwa-s974-fuller]
+permissions:
+  contents: read
+jobs:
+  controls:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-fuller' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm source and runner
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Preserve cloth controls
+        run: node --test --test-concurrency=1 experiments/s939-cloth-touch/replay.test.js experiments/s939-cloth-touch/witness.test.js
+      - name: Original doll acceptance
+        run: node experiments/s955-doll/check.js
+  motion-control:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-fuller' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm source and runner
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Frozen accepted combined garment on unchanged body
+        run: node experiments/s974-fuller/check.js motion-control
+  static:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-fuller' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm source and runner
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Both static body trials and admission
+        run: node experiments/s974-fuller/check.js static
+  browser:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-fuller' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm source and runner
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Actual offline two-body static comparison
+        run: python3 -B experiments/s974-fuller/browser_check.py

@@ -98,7 +98,7 @@ def pixels(png):
     assert total > 1000 and teal > total * .005 and neutral > total * .005 and background > total * .1, 'actual canvas lacks garment, body or background colors'
 
 
-def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=None):
+def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=None, static_comparison=False):
     page = tmp / 'sample.html'
     build(page, os.environ['GITHUB_SHA'])
     profile = tmp / 'chrome-profile'
@@ -202,7 +202,13 @@ def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=N
             return s if s['ready'] else None
 
         s = wait_for(generated, 360 if comparison else 240, 'offline page did not enable Play')
-        if comparison:
+        if static_comparison:
+            assert 'Original body: PASS' in s['result'], 'original-body static fit did not pass in browser'
+            fit = script("return document.getElementById('result').dataset.accepted")
+            assert fit in ('true', 'false'), 'missing fuller-body fit disposition'
+            assert f"Fuller body: {'PASS' if fit == 'true' else 'FAIL'}" in s['result']
+            print('BROWSER_STATIC_COMPARISON=' + s['result'].replace('\n', ' | '))
+        elif comparison:
             assert 'Original: PASS / PASS / PASS / PASS' in s['result'], 'baseline browser phases did not pass'
             assert script("return document.getElementById('result').dataset.accepted") == str(expected_fit).lower(), 'candidate browser fit disagrees with hosted numeric disposition'
             print('BROWSER_COMPARISON=' + s['result'].replace('\n', ' | '))
@@ -225,6 +231,23 @@ def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=N
             return tuple(hashes)
 
         images = [image_has_content('initial')]
+        if static_comparison:
+            assert state()['seconds'] == 0
+            click('#play')
+            wait_for(lambda: state()['button'] == 'Pause', 5, 'Play did not start')
+            end = wait_for(lambda: (s if (s := state())['button'] == 'Replay' else None), 15, 'static replay did not complete')
+            assert end['seconds'] == 2.5
+            settled = image_has_content('settled_playback')
+            assert all(a != b for a, b in zip(images[0], settled)), 'both body panels must move under gravity'
+            assert settled[0] != settled[1], 'original and fuller settled images are identical'
+            click('#initial')
+            assert state()['seconds'] == 0
+            image_has_content('initial_seek')
+            click('#settled')
+            assert state()['seconds'] == 2.5
+            image_has_content('settled_seek')
+            print('STATIC_BROWSER_SMOKE=PASS')
+            return
         click('#play')
         wait_for(lambda: state()['button'] == 'Pause', 5, 'Play did not start')
         windows = [('static', .25, 2.5), ('turn', 2.75, 5.5), ('arm_raise', 5.75, 9.0)]

@@ -82,5 +82,5 @@
     return {condition,checks,accepted:Object.values(checks).every(Boolean),hemRise:hemRise(hold),peakHemRise:max(lifting.map(hemRise)),
       liftSidePeak,peakTilt,recoveryDistances,marks,maxTickRatio:max(phases.map(p=>p.maxTickRatio))};
   }
-  return {CONDITIONS,PHASES,replay,judge,DT};
+  return {CONDITIONS,PHASES,replay,judge,measure,ratio,DT};
 });

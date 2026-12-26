@@ -27,7 +27,7 @@
   function pose(tick, returnArm=false) {
     return {yaw:rad(30)*smooth((tick-300)/240), arm:rad(32+43*smooth((tick-660)/240)-(returnArm?43*smooth((tick-1080)/240):0))};
   }
-  function bodyAt(tick, returnArm=false) {
+  function bodyAt(tick, returnArm=false, bodySpec=null) {
     const {yaw,arm} = pose(tick,returnArm);
     const parts=[];
     function ellipsoid(name,center,radii,axes=[[1,0,0],[0,1,0],[0,0,1]]) {
@@ -35,8 +35,8 @@
       const extent=c.map((_,i)=>Math.hypot(...a.map((v,j)=>v[i]*radii[j])));
       parts.push({name,c,radii,a,lo:sub(c,extent),hi:add(c,extent),minR:Math.min(...radii)});
     }
-    ellipsoid('torso',[0,.16,0],[.51,.76,.265]);
-    ellipsoid('upper chest',[0,.56,0],[.58,.39,.27]);
+    ellipsoid('torso',[0,.16,0],bodySpec?.torso ?? [.51,.76,.265]);
+    ellipsoid('upper chest',[0,.56,0],bodySpec?.chest ?? [.58,.39,.27]);
     ellipsoid('pelvis',[0,-.51,0],[.44,.32,.255]);
     ellipsoid('neck',[0,.94,0],[.165,.29,.155]);
     ellipsoid('head',[0,1.34,0],[.245,.32,.225]);
@@ -160,11 +160,11 @@
     knit:Object.freeze({stretch:.075,bend:12}),
   });
   class Doll {
-    constructor({gravity=GRAVITY,ease=false,material='original',returnArm=false}={}) {
+    constructor({gravity=GRAVITY,ease=false,material='original',returnArm=false,bodySpec=null}={}) {
       Object.assign(this,shirt(ease));
       if(!Object.hasOwn(MATERIALS,material))throw new Error('unknown doll material');
-      this.material=MATERIALS[material];this.returnArm=returnArm;
-      this.gravity=gravity;this.tick=0;this.parts=bodyAt(0,returnArm);
+      this.material=MATERIALS[material];this.returnArm=returnArm;this.bodySpec=bodySpec;
+      this.gravity=gravity;this.tick=0;this.parts=bodyAt(0,returnArm,bodySpec);
       this.previous=this.positions.slice();this.rest=this.positions.slice();
       this.velocity=new Float64Array(this.positions.length);
       this.mass=new Float64Array(this.positions.length/3).fill(1);
@@ -193,7 +193,7 @@
       this.contact.up+=correction[1];this.contact.total+=Math.hypot(...correction);this.contact.faces++;
     }
     step() {
-      this.previous.set(this.positions);this.tick++;this.parts=bodyAt(this.tick,this.returnArm);
+      this.previous.set(this.positions);this.tick++;this.parts=bodyAt(this.tick,this.returnArm,this.bodySpec);
       this.contact={up:0,total:0,faces:0};
       for(let i=0;i<this.positions.length;i++){
         if(i%3===1)this.velocity[i]-=this.gravity*DT;
