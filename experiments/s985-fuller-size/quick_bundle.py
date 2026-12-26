@@ -15,7 +15,7 @@ INPUTS = [ROOT / name for name in [
     '../s939-cloth-touch/cloth.js', '../s955-doll/doll.js', '../s955-doll/audit.js',
     '../s974-sleeve/trial.js', '../s974-sleeve/renderer.js', '../s974-fuller/static.js',
     '../s974-fuller-motion/motion.js', 'trial.js', 'bake.js', 'quick.html', 'quick.js',
-    'quick_bundle.py', 'check.js']]
+    'quick_bundle.py', 'check.js', 'release_check.js']]
 
 
 def exact_inputs(source_sha):

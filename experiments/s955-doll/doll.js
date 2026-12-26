@@ -148,7 +148,18 @@
       for(let j=holeWidth;j>0;j--)corner(holeTop,j);
       for(let r=holeTop;r>holeBottom;r--)corner(r,0);
       const angle=rad(32), along=[sign*Math.sin(angle),-Math.cos(angle),0], across=[sign*Math.cos(angle),Math.sin(angle),0];
-      const pivot=[sign*.48,.65,0], center=add(pivot,scale(along,ease ? .58 : .60));
+      const pivot=[sign*.48,.65,0];
+      let center=add(pivot,scale(along,ease ? .58 : .60));
+      if(fullerGrade){
+        // The enlarged bodice can overlap the inner cuff if its center stays
+        // at the old cut's placement. Carry the actual lower armhole's grade
+        // displacement across the sleeve axis, preserving axial length, cuff
+        // radii, orientation, the sewn opening and the existing mapping.
+        const underarm=at(holeBottom,i+holeWidth/2);
+        const originalX=sign*rings[holeBottom][1]*(ease?1-.068:1);
+        const gradeShift=[positions[3*underarm]-originalX,0,0];
+        center=add(center,scale(across,dot(gradeShift,across)));
+      }
       const cuff=angles.map(a=>put(add(center,add(scale(across,(ease ? .24 : .22)*Math.cos(a)),[0,0,(ease ? .26 : .21)*Math.sin(a)]))));
       const middle=loop.map((id,j)=>put(mix(point(Float64Array.from(positions),id),point(Float64Array.from(positions),cuff[j]),.52)));
       for(let j=0;j<loop.length;j++) {

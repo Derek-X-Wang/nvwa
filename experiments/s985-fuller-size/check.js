@@ -5,6 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const api=require('../s955-doll/doll.js');
 const trial=require('./trial.js');
+const {verifyPlacement}=require('./release_check.js');
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 const expected={
   '../s939-cloth-touch/cloth.js':'9a66ba32c6d86f5bd9885061496a77151dff2118dee237f32accbfe1953a7790',
@@ -25,7 +26,8 @@ assert.equal(referenceHash,'34a6ef84ff9cf8add15b7e30fbd0d786c80cb52fc042186283d2
 const gradedHash=hash(JSON.stringify(trial.garmentState(graded)));
 assert.notEqual(gradedHash,referenceHash);
 for(const key of ['faces','seams','neck','hem','cuffs','mass','material','gravity','bodySpec','returnArm','parts'])assert.ok(same(graded[key],reference[key]),key);
-for(const id of [...reference.neck,...reference.hem,...reference.cuffs.flat()])assert.ok(same(graded.rest.slice(3*id,3*id+3),reference.rest.slice(3*id,3*id+3)),'opening shape changed');
+for(const id of [...reference.neck,...reference.hem])assert.ok(same(graded.rest.slice(3*id,3*id+3),reference.rest.slice(3*id,3*id+3)),'neck or hem changed');
+verifyPlacement(reference,graded);
 for(const doll of [reference,graded]){
   assert.ok(doll.mass.every(m=>m===1));
   assert.ok(same(doll.rest,doll.positions));
