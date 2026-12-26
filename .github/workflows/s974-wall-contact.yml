@@ -1,0 +1,29 @@
+name: Wall contact force follow-up
+on:
+  push:
+    branches: [brain/nvwa-s974-wall-contact]
+    paths:
+      - '.github/workflows/s974-wall-contact.yml'
+      - 'experiments/89-s974-wall-contact/**'
+permissions:
+  contents: read
+jobs:
+  wall-contact:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-wall-contact' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: experiments/89-s974-wall-contact
+      - name: Record source identity and measure generated bodies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = bfab40b588b53a2c82a874d6239bf5e54f5f043c
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          node experiments/89-s974-wall-contact/check.cjs
