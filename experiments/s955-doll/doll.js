@@ -191,6 +191,7 @@
       const correction=scale(grad,(target-rho)/(weight*norm));
       for(let j=0;j<ids.length;j++) for(let k=0;k<3;k++) this.positions[ids[j]*3+k]+=w[j]*correction[k];
       this.contact.up+=correction[1];this.contact.total+=Math.hypot(...correction);this.contact.faces++;
+      this.observeProjection?.(this.tick,part.name,ids[0],ids[1],ids[2],w[0],w[1],w[2],...correction);
     }
     step() {
       this.previous.set(this.positions);this.tick++;this.parts=bodyAt(this.tick,this.returnArm,this.bodySpec);

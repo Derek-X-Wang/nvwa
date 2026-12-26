@@ -1,0 +1,21 @@
+name: S974 passive neck trace
+on:
+  push:
+    branches: [brain/nvwa-s974-neck-trace]
+permissions:
+  contents: read
+jobs:
+  paired:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-neck-trace' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Passive paired diagnostic
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node experiments/s974-neck-trace/check.js
