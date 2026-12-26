@@ -68,9 +68,9 @@ const synthetic=(api,rows,shift)=>{
 const auditApi=require(path.join(auditRoot,'experiments/s955-doll/audit.js')),print=console.log,lines=[];
 console.log=(...a)=>lines.push(a.join(' '));
 let a,b;
-try{const x=synthetic(base,21,0),y=synthetic(longApi,33,.1);a=measure('made-up short',x,auditApi);b=measure('made-up long',y,auditApi);between('made-up',y,x);}finally{console.log=print;}
+try{const x=synthetic(base,21,.1),y=synthetic(longApi,33,0);a=measure('made-up short',x,auditApi);b=measure('made-up long',y,auditApi);between('made-up',y,x);}finally{console.log=print;}
 assert.ok(Math.abs(b.held.hem.belowSection-(-.8-(1.95-3.84)))<1e-9);assert.ok(a.held.hem.belowSection<0);
-assert.ok(a.held.touchingPoints>0&&b.held.touchingPoints===0);assert.equal(b.held.bends.folds.free,0);
+assert.ok(b.held.touchingPoints>0&&a.held.touchingPoints===0);assert.equal(b.held.bends.folds.free,0);
 const front=JSON.parse(lines.find(l=>/^COVER.*made-up long/.test(l)).slice(6)).front;assert.ok(front.lower===1&&front.upper===1);
 assert.ok(lines.every(l=>!/null,|NaN/.test(l)),lines.find(l=>/null,|NaN/.test(l)));
 console.log('SELFTEST pass, made-up inputs only',lines.length,'report lines');

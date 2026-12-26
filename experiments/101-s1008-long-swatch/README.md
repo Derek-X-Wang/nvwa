@@ -83,3 +83,7 @@ The first job step tests the added code on made-up inputs. Only that step may
 be repaired and run again. Checks are at the end of each cloth step and prove
 nothing between steps. The job is text only on a free standard hosted runner.
 On the Mac only syntax was checked. The kb skill was not at the known paths.
+
+Repaired once: `b0dcdf1` ([run 52013349422](https://github.com/Derek-X-Wang/nvwa/actions/runs/52013349422))
+stopped in the made-up test, which expected a short sheet to touch a ball below
+its hem. Only the made-up test changed. Nothing had been computed.
