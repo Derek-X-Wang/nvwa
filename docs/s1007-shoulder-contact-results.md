@@ -31,7 +31,7 @@ Envelope margins are signed distances to the six original faces in yaw-removed b
 | 1527 / 75° | -.0268030 | .3918030 | .2583078 | .0186922 | .0884270 | .3215730 | neck | .0126480 | neck |
 | 1620 / 75° | -.0262396 | .3912396 | .2592445 | .0177555 | .0891461 | .3208539 | neck | .0126626 | neck |
 | 2040 / lowered | .0228712 | .3421288 | .1536312 | .1233688 | .1063027 | .3036973 | upper chest | .0148415 | upper chest |
-| 2400 / yaw returned | .0554907 | .3095093 | .1488706 | .1281291 | .1062493 | .3037507 | upper chest | .0151421 | upper chest |
+| 2400 / yaw returned | .0554907 | .3095093 | .1488706 | .1281294 | .1062493 | .3037507 | upper chest | .0151421 | upper chest |
 | 2760 / size returned | .1281572 | .2368428 | .1248041 | .1521959 | .1154864 | .2945136 | upper chest | .0181622 | none |
 | 2940 / settled return | .1339794 | .2310206 | .1219215 | .1550785 | .1141561 | .2958439 | upper chest | .0179183 | none |
 
@@ -49,7 +49,7 @@ At first failure, the five original collar vertices 186/187/188/208/209 have nec
 | 2401–2760 | 360 | 35/60 | 60/60 | chest 360 |
 | 2761–2940 | 180 | 0/30 | 30/30 | chest 180 |
 
-Each vertex in the span receives support corrections on every sampled tick through yaw return (some receive additional head corrections during the lift/hold). Every sample during approach and hold has actual support correction at vertex 208; in three samples through lowering the correcting surface differs from the nearest geometric surface. During return, 208 and 209 can be near the chest with no active correction, while the other three vertices still receive chest corrections. This demonstrates why proximity and projection activity must remain separate.
+Each vertex in the span receives body corrections on every sampled tick through yaw return, and the span has active chest or neck support on every sample. Some vertices also receive head corrections during the lift/hold. Every sample during approach and hold has actual support correction at vertex 208; in three samples through lowering the correcting surface differs from the nearest geometric surface. During return, 208 and 209 can be near the chest with no active correction, while the other three vertices still receive chest corrections. This demonstrates why proximity and projection activity must remain separate.
 
 ## Kinematics and correction timing
 
