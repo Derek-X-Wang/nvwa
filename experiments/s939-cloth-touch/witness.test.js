@@ -1,0 +1,218 @@
+'use strict';
+
+// Assetless deterministic witness replays. Run only in the isolated hosted job.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { performance } = require('node:perf_hooks');
+const {
+  Cloth, GRID, SIDE, SPACING, DT, CYLINDER_RADIUS: R,
+  CYLINDER_DRAW_HALF_LENGTH: H, index, point,
+} = require('./cloth.js');
+const sub = (a, b) => a.map((x, i) => x - b[i]);
+const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const mix = (a, b, t) => a.map((x, i) => x + t * (b[i]-x));
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const length = a => Math.hypot(...a);
+const average = points => points[0].map((_, i) => points.reduce((s,p) => s+p[i],0)/points.length);
+
+// Clip the entire segment or polygon against both finite end planes. Then
+// minimize radius over its yz projection (including the triangle interior).
+function clipX(points, limit, sign) {
+  const result = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i+1)%points.length];
+    const da = limit-sign*a[0], db = limit-sign*b[0];
+    if (da >= 0) result.push(a);
+    if ((da >= 0) !== (db >= 0)) result.push(mix(a,b,da/(da-db)));
+  }
+  return result;
+}
+function minRadius(points) {
+  const clipped = clipX(clipX(points,H,1),H,-1);
+  if (!clipped.length) return Infinity;
+  let lo = Infinity, positive = false, negative = false;
+  for (let i = 0; i < clipped.length; i++) {
+    const a = clipped[i], b = clipped[(i+1)%clipped.length];
+    const dy = b[1]-a[1], dz = b[2]-a[2];
+    const denom = dy*dy+dz*dz;
+    const t = denom ? clamp(-(a[1]*dy+a[2]*dz)/denom,0,1) : 0;
+    lo = Math.min(lo, Math.hypot(a[1]+t*dy,a[2]+t*dz));
+    const side = a[1]*b[2]-a[2]*b[1];
+    positive ||= side > 1e-12;
+    negative ||= side < -1e-12;
+  }
+  if (clipped.length >= 3 && positive !== negative) return 0;
+  return lo;
+}
+
+function cylinderGeometry(cloth) {
+  const world = Array.from({length: GRID*GRID}, (_,v) => point(cloth.positions,v));
+  const measures = list => {
+    const depths = list.map(points => Math.max(0,R-minRadius(points)));
+    return { crossing: depths.filter(d=>d>1e-7).length, deepest: Math.max(...depths) };
+  };
+  return {
+    vertices: measures(world.map(p=>[p])),
+    edges: measures(Array.from(cloth.edges.values(),e=>[world[e.a],world[e.b]])),
+    triangles: measures(cloth.faces.map(f=>f.map(v=>world[v]))),
+  };
+}
+
+// Orthographic projection and exact depth of each visible facet, independently
+// of the original canvas painter's mean-depth ordering. Same camera and mesh.
+function projection(mode) {
+  const yaw = mode === 'cylinder' ? 0.47 : 0.10;
+  const pitch = mode === 'cylinder' ? 0.33 : 0.10;
+  const view = [Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)];
+  const right = [Math.cos(yaw),0,-Math.sin(yaw)];
+  const up = cross(view,right);
+  return {view,right,up,project:p=>[dot(p,right),dot(p,up),dot(p,view)]};
+}
+function projectedFacet(points) {
+  const normal = cross(sub(points[1],points[0]),sub(points[2],points[0]));
+  const depth = p=>points[0][2]-(normal[0]*(p[0]-points[0][0])+normal[1]*(p[1]-points[0][1]))/normal[2];
+  return {points,depth,mean:average(points)[2]};
+}
+function contains(points,p) {
+  let positive=false,negative=false;
+  for(let i=0;i<points.length;i++){
+    const a=points[i],b=points[(i+1)%points.length];
+    const side=(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+    positive ||= side>1e-9; negative ||= side< -1e-9;
+  }
+  return !(positive && negative);
+}
+function facets(camera) {
+  const result=[];
+  const ring=(x,a)=>[x,R*Math.cos(a),R*Math.sin(a)];
+  for(let i=0;i<56;i++){
+    const a=i*2*Math.PI/56,b=(i+1)*2*Math.PI/56;
+    if(dot([0,Math.cos((a+b)/2),Math.sin((a+b)/2)],camera.view)<=0) continue;
+    for(let j=0;j<12;j++){
+      const x0=H*(2*j/12-1),x1=H*(2*(j+1)/12-1);
+      result.push(projectedFacet([ring(x0,a),ring(x1,a),ring(x1,b),ring(x0,b)].map(camera.project)));
+    }
+  }
+  result.push(projectedFacet(Array.from({length:56},(_,i)=>camera.project(ring(H,i*2*Math.PI/56)))));
+  return result;
+}
+function painterAudit(triangles) {
+  const camera=projection('cylinder'), solid=facets(camera);
+  let overlap=0,falseHidden=0,falseVisible=0;
+  for(const triangle of triangles){
+    const projected=triangle.map(camera.project), mean=average(projected)[2];
+    for(let a=1;a<12;a++) for(let b=1;a+b<12;b++){
+      const c=12-a-b;
+      const p=projected[0].map((x,i)=>(a*x+b*projected[1][i]+c*projected[2][i])/12);
+      const facet=solid.find(f=>contains(f.points,p));
+      if(!facet) continue;
+      const difference=p[2]-facet.depth(p);
+      if(Math.abs(difference)<1e-7) continue;
+      overlap++;
+      if(difference>0 && mean<facet.mean) falseHidden++;
+      if(difference<0 && mean>facet.mean) falseVisible++;
+    }
+  }
+  return {overlap,falseHidden,falseVisible};
+}
+
+function bounds(points) {
+  return [0,1,2].map(i=>[Math.min(...points.map(p=>p[i])),Math.max(...points.map(p=>p[i]))]);
+}
+// Strict transverse segment/triangle test. Shared topological neighbors
+// excluded; boundary and coplanar contacts are not counted as crossings.
+function crosses(a,b,triangle) {
+  const [p,q,r]=triangle, d=sub(b,a), e=sub(q,p), f=sub(r,p);
+  const h=cross(d,f), det=dot(e,h);
+  if(Math.abs(det)<1e-10) return false;
+  const s=sub(a,p), u=dot(s,h)/det, v=dot(d,cross(s,e))/det;
+  const t=dot(f,cross(s,e))/det, eps=1e-7;
+  return u>eps && v>eps && u+v<1-eps && t>eps && t<1-eps;
+}
+function selfCrossings(cloth) {
+  const faces=cloth.faces.map(ids=>{
+    const points=ids.map(v=>point(cloth.positions,v));
+    return {ids,points,box:bounds(points)};
+  });
+  let count=0;
+  for(let i=0;i<faces.length;i++) for(let j=i+1;j<faces.length;j++){
+    const a=faces[i],b=faces[j];
+    if(a.box.some(([lo,hi],k)=>hi<b.box[k][0] || lo>b.box[k][1])) continue;
+    if(a.ids.some(v=>b.ids.includes(v))) continue;
+    const hit=(x,y)=>x.points.some((p,k)=>crosses(p,x.points[(k+1)%3],y.points));
+    if(hit(a,b)||hit(b,a)) count++;
+  }
+  return count;
+}
+function pull(mode, dx=1.35, dy=-1.35) {
+  const cloth=new Cloth({mode});
+  const camera=projection(mode);
+  const grabbed=index((GRID-1)/2, (GRID-1)/2);
+  const tail=index(GRID-1,0);
+  const samples=[];
+  const started=performance.now();
+  let maxStep=0, peakRatio=1, stepMs=0;
+  let origin, released;
+  const times=[60,84,108,120,121,128,150,180,210,240];
+  for(let i=0;i<240;i++){
+    if(i===60){
+      origin=point(cloth.positions,grabbed);
+      assert.ok(cloth.beginGrab('center',grabbed));
+    }
+    if(i>=60 && i<120){
+      const ramp=clamp((i-60)/48,0,1);
+      cloth.moveGrab('center',origin.map((p,k)=>p+ramp*(dx*camera.right[k]+dy*camera.up[k])));
+    }
+    if(i===120){
+      released=point(cloth.positions,tail);
+      cloth.endGrab('center');
+    }
+    const start=performance.now();
+    cloth.step();
+    stepMs+=performance.now()-start;
+    maxStep=Math.max(maxStep,cloth.maxStep); peakRatio=Math.max(peakRatio,cloth.metrics().maxRatio);
+    if(times.includes(cloth.tick)){
+      const p=point(cloth.positions,tail);
+      const sample={tick:cloth.tick,tail:p,tailSpeed:length(point(cloth.velocities,tail)),tailTravel:released?length(sub(p,released)):null,
+        grabs:cloth.grabs.size,releaseContacts:cloth.releaseContacts.size,freeMass:cloth.inverseMass[tail],maxStep:cloth.maxStep,
+        maxRatio:cloth.metrics().maxRatio};
+      if(mode==='cylinder'){
+        sample.solid=cylinderGeometry(cloth);
+        if([60,108,120,180,240].includes(cloth.tick)) sample.painter=painterAudit(cloth.faces.map(f=>f.map(v=>point(cloth.positions,v))));
+      }else sample.crossings=selfCrossings(cloth);
+      samples.push(sample);
+    }
+  }
+  return {mode,dx,dy,grid:GRID,faces:cloth.faces.length,maxStep,peakRatio,steps:240,stepMs,elapsedMs:performance.now()-started,samples};
+}
+
+test('finite-cylinder continuous mesh and opaque depth ordering witness', t=>{
+  assert.equal(minRadius([[0,R,0]]),R);
+  assert.equal(minRadius([[H+1,0,0],[H+2,0,0]]),Infinity);
+  assert.ok(minRadius([[0,R+0.01,0],[0,0,R+0.01]])<R);
+  assert.equal(minRadius([[0,1,0],[0,-0.5,1],[0,-0.5,-1]]),0);
+  const report=pull('cylinder');
+  // Entire nonintersecting, opaque tangential strips. Old centroid ordering
+  // can still obscure the front strip or reveal the back one at overlap.
+  const strips=[];
+  for(let i=0;i<56;i++){
+    const a=(i+0.5)*2*Math.PI/56;
+    const n=[Math.cos(a),Math.sin(a)], tangent=[-n[1],n[0]];
+    const p=(x,s)=>[x,(R+0.006)*n[0]+s*tangent[0],(R+0.006)*n[1]+s*tangent[1]];
+    for(let j=0;j<12;j++){
+      const x=H*(2*j/12-1);
+      strips.push([p(x+0.02,-0.025),p(x+0.11,-0.025),p(x+0.02,0.025)]);
+    }
+  }
+  assert.ok(strips.every(f=>minRadius(f)>R));
+  t.diagnostic(JSON.stringify({cylinder:report,opaqueNonintersecting:painterAudit(strips)}));
+});
+
+test('hanging center down-right release witness through one second',t=>{
+  const report=pull('flat');
+  t.diagnostic(JSON.stringify({hanging:report}));
+  assert.equal(report.samples.at(-1).grabs,0);
+  assert.equal(report.samples.at(-1).releaseContacts,0);
+  assert.equal(report.samples.at(-1).freeMass,1);
+});

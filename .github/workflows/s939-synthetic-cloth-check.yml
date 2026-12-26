@@ -1,12 +1,12 @@
 name: Isolated synthetic cloth CPU check
 on:
   push:
-    branches: [brain/nvwa-s939-cloth-ci]
+    branches: [brain/nvwa-s949-cloth-prototype]
 permissions:
   contents: read
 jobs:
   synthetic-cloth:
-    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s939-cloth-ci' }}
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s949-cloth-prototype' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -20,6 +20,6 @@ jobs:
           printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
           node --version
           node -e 'if (Number(process.versions.node.split(".")[0]) < 18) process.exit(1)'
-      - name: Run eleven deterministic cloth CPU controls
+      - name: Run original and witnessed regression controls
         timeout-minutes: 3
-        run: node --test experiments/s939-cloth-touch/replay.test.js
+        run: node --test experiments/s939-cloth-touch/replay.test.js experiments/s939-cloth-touch/witness.test.js
