@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'">
+<title>Wall growth — endpoint comparison</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;color:#e9edf0;background:#111820}*{box-sizing:border-box}
+body{margin:0}main{max-width:1040px;margin:auto;padding:22px}h1{font-size:clamp(22px,4vw,30px);line-height:1.2;margin:0 0 7px;letter-spacing:-.025em}p{margin:8px 0;line-height:1.5}
+.status{color:#f0bc86;font-size:14px;font-weight:600}.legend{display:flex;gap:16px;color:#bcc8d1;font-size:13px;margin:16px 0 8px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+.panels{--gap:14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap);align-items:start}.panel{min-width:0;padding:12px;border:1px solid #344551;border-radius:10px;background:#19252e}
+h2{margin:0;font-size:clamp(15px,2.5vw,19px);font-weight:650;line-height:1.25}.volume{margin:4px 0 9px;color:#b3c2cd;font-size:13px;font-variant-numeric:tabular-nums}
+canvas{display:block;width:100%;aspect-ratio:3/4;background:#111c26;border:1px solid #334350;border-radius:7px}
+.metrics{font-size:12.5px;color:#e7edf1;line-height:1.5;margin:9px 0 0;font-variant-numeric:tabular-nums}.metrics b{font-weight:600;color:#a9c9db}
+.footer{font-size:12px;color:#aab8c4;margin-top:15px;line-height:1.5}.footer p{margin:6px 0}.error{color:#ffc0ae}
+@media(max-width:660px){main{padding:12px}.panels{--gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:7px}.panel:first-child{grid-column:1/-1;width:calc((100% - var(--gap))/2);justify-self:center}.metrics{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Wall growth — endpoint comparison</h1>
+<p class="status">Partial result · candidate stable, underside compression incomplete</p>
+<p>Identical side view and scale. Shared rest shape and two measured held endpoints.</p>
+<div class="legend"><span><i class="dot" style="background:#72b9d6"></i>Lower</span><span><i class="dot" style="background:#efab87"></i>Upper</span></div>
+<section class="panels" aria-label="Side-by-side endpoint comparison">
+<article class="panel"><h2>Shared rest</h2><p class="volume" id="volume0"></p><canvas id="view0" aria-label="Both models at rest"></canvas><p class="metrics">Identical starting geometry.</p></article>
+<article class="panel"><h2>Accepted held</h2><p class="volume" id="volume1"></p><canvas id="view1" aria-label="Accepted held state"></canvas><p class="metrics" id="metrics1"></p></article>
+<article class="panel"><h2>Graded held</h2><p class="volume" id="volume2"></p><canvas id="view2" aria-label="Stable graded-growth held state"></canvas><p class="metrics" id="metrics2"></p></article>
+</section>
+<div class="footer">
+<p id="source"></p>
+<p id="readout"></p>
+<p>For interactive size playback, open the previously saved accepted S986 private slider separately. This comparison uses measured endpoints.</p>
+</div>
+<p class="error" id="error" role="alert"></p>
+</main>
+<script id="metadata" type="application/json">__METADATA__</script>
+<script id="frames" type="application/octet-stream">__FRAMES__</script>
+<script>__CHECKSUM__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const status={firstVisibleMs:null,panels:[],error:null};
+window.endpointComparison=status;
+try{
+  const metadata=JSON.parse(el('metadata').textContent),raw=atob(el('frames').textContent);
+  const bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  const data=new Float32Array(bytes.buffer),{mesh,stride,frames,refs}=metadata;
+  if(data.length!==frames.length*stride||frames.length!==3)throw Error('Invalid endpoint packet');
+  function makePanel(canvas){
+    const gl=canvas.getContext('webgl',{alpha:false,antialias:true,preserveDrawingBuffer:false});
+    if(!gl)throw Error('WebGL unavailable');
+__RENDERER__
+    return function render(positions,w,h){
+      if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+      const camera=[0,1,0],right=[0,0,-1],halfHeight=2.45,center=[-.55,-.23],scale=[halfHeight*w/h,halfHeight];
+      gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.uniform3fv(uniforms.camera,camera);gl.uniform3fv(uniforms.right,right);gl.uniform2fv(uniforms.center,center);gl.uniform2fv(uniforms.scale,scale);
+      gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);draw(wall,wallPoints,1);gl.disable(gl.POLYGON_OFFSET_FILL);
+      let offset=0;const uploaded=[];
+      for(const body of bodies){const next=offset+body.count*3;uploaded.push(draw(body,positions.subarray(offset,next),0));offset=next;}
+      const pixels=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      let lower=0,upper=0;
+      for(let y=0;y<h;y+=4)for(let x=0;x<w;x+=4){const i=(y*w+x)*4,r=pixels[i],g=pixels[i+1],b=pixels[i+2];if(b>85&&b>1.6*r&&g>1.3*r)lower++;if(r>100&&r>1.2*g&&r>1.3*b)upper++;}
+      if(gl.getError()!==gl.NO_ERROR)throw Error('WebGL drawing error');
+      return {checksum:WallSlider.checksum(positions),uploaded,camera,center,scale,w,h,
+        cssWidth:canvas.clientWidth,cssHeight:canvas.clientHeight,visibleSamples:{lower,upper}};
+    };
+  }
+  const canvases=frames.map((f,i)=>el('view'+i)),renderers=canvases.map(makePanel);
+  const pct=n=>(100*n).toFixed(2)+'%',num=n=>n.toFixed(3);
+  frames.forEach((f,i)=>{
+    el('volume'+i).textContent='Actual lower volume '+f.lowerActual.toFixed(3)+'×';
+    if(i===0)return;
+    el('metrics'+i).innerHTML='<b>Front</b> '+num(f.lower.front)+' ('+pct(f.lower.normalizedFront)+')<br>'+
+      '<b>Up</b> '+num(f.lower.up)+' ('+pct(f.lower.normalizedUp)+')<br>'+
+      '<b>Upper near patch</b> '+pct(f.projectedFraction)+'<br><b>Patch sag reduction</b> '+pct(f.sagReduction);
+  });
+  el('source').textContent='Source matched: accepted track '+refs.slider.slice(0,7)+' / smooth shading '+refs.shading.slice(0,7)+
+    ' · graded replay '+refs.graded.slice(0,7)+'.';
+  el('readout').textContent='Physical result: graded front gain +'+
+    ((metadata.physics.graded.front/metadata.physics.accepted.front-1)*100).toFixed(1)+'% vs accepted; near-contact coverage '+
+    pct(metadata.physics.graded.patch)+' vs '+pct(metadata.physics.accepted.projectedFraction)+
+    '. Front and up fractions use rest depth and rest height. Panel metrics use the audited displayed endpoints.';
+  function renderAll(){
+    const dpr=Math.min(devicePixelRatio||1,2),w=Math.max(1,Math.round(canvases[0].clientWidth*dpr)),h=Math.max(1,Math.round(canvases[0].clientHeight*dpr));
+    status.panels=renderers.map((render,i)=>render(data.subarray(i*stride,(i+1)*stride),w,h));
+  }
+  renderAll();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{status.firstVisibleMs=performance.now();}));
+  const observer=new ResizeObserver(()=>{try{renderAll();}catch(error){status.error=String(error);el('error').textContent=error.message;}});
+  canvases.forEach(canvas=>observer.observe(canvas));
+}catch(error){status.error=String(error);el('error').textContent='Comparison could not start. '+error.message;}
+</script>
+</body>
+</html>
