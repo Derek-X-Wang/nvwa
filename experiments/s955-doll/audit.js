@@ -108,14 +108,14 @@
   // centroid, full vertical extents, and signed displacement from tick zero.
   function frame(doll,initial) {
     const world=Array.from({length:doll.mass.length},(_,i)=>point(doll.positions,i));
-    const yaw=pose(doll.tick).yaw,local=world.map(p=>yawPoint(p,-yaw));
+    const yaw=pose(doll.tick,doll.returnArm).yaw,local=world.map(p=>yawPoint(p,-yaw));
     function mark(ids,bodyY,initialMark) {
       const pts=ids.map(v=>local[v]),c=mean(pts),yr=bounds(pts.map(p=>p[1]));
       const relative=[c[0],c[1]-bodyY,c[2]];
       return {relative:relative.map(round),rangeY:yr.map(y=>round(y-bodyY)),delta:initialMark?sub(relative,initialMark.relative).map(round):[0,0,0]};
     }
     const speed=Array.from({length:doll.mass.length},(_,i)=>norm(point(doll.velocity,i)));
-    return {tick:doll.tick,seconds:round(doll.tick*DT),pose:pose(doll.tick),solid:solidAudit(doll,world),self:selfAudit(doll,world),
+    return {tick:doll.tick,seconds:round(doll.tick*DT),pose:pose(doll.tick,doll.returnArm),solid:solidAudit(doll,world),self:selfAudit(doll,world),
       neck:mark(doll.neck,.94,initial?.neck),hem:mark(doll.hem,-.51,initial?.hem),
       com:mean(local).map(round),meanSpeed:round(speed.reduce((s,x)=>s+x,0)/speed.length),maxSpeed:round(Math.max(...speed)),
       contact:{up:round(doll.contact.up),total:round(doll.contact.total),faces:doll.contact.faces},

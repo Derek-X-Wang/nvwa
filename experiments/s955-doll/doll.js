@@ -24,11 +24,11 @@
     {name:'Right arm raise 32° to 75° + settling', ticks:420},
   ];
   const TICKS = STAGES.reduce((sum,s)=>sum+s.ticks,0);
-  function pose(tick) {
-    return {yaw:rad(30)*smooth((tick-300)/240), arm:rad(32+43*smooth((tick-660)/240))};
+  function pose(tick, returnArm=false) {
+    return {yaw:rad(30)*smooth((tick-300)/240), arm:rad(32+43*smooth((tick-660)/240)-(returnArm?43*smooth((tick-1080)/240):0))};
   }
-  function bodyAt(tick) {
-    const {yaw,arm} = pose(tick);
+  function bodyAt(tick, returnArm=false) {
+    const {yaw,arm} = pose(tick,returnArm);
     const parts=[];
     function ellipsoid(name,center,radii,axes=[[1,0,0],[0,1,0],[0,0,1]]) {
       const c=yawPoint(center,yaw), a=axes.map(v=>yawPoint(v,yaw));
@@ -93,7 +93,7 @@
   // Sewn topology: a circumferential body panel with two cut armholes,
   // shoulder panels tapering to the open neck, and two annular sleeve panels.
   // Shared boundary edges represent cloth-to-cloth seams, never body ties.
-  function shirt() {
+  function shirt(ease=false) {
     const N=24, positions=[],faces=[],seams=[],neck=[],hem=[],cuffs=[];
     const put=p=>(positions.push(...p),positions.length/3-1);
     const rings=[[-.53,.515,.295],[-.34,.56,.32],[-.15,.585,.33],[.05,.59,.335],
@@ -104,6 +104,14 @@
     const quad=(a,b,c,d,flip)=>{if(flip)faces.push([a,b,d],[b,c,d]);else faces.push([a,b,c],[a,c,d]);};
     const holes=[{i:-3,sign:1},{i:9,sign:-1}];
     const holeBottom=3,holeTop=7,holeWidth=6;
+    if(ease) {
+      // A higher underarm seam reduces the length of bodice pulled by the
+      // lifting sleeve. Preserve the neck, hem, rest vertex IDs and topology.
+      for(const {i} of holes) {
+        for(let j=0;j<=holeWidth;j++) positions[3*at(holeBottom,i+j)+1]+=.13+.035*Math.sin(Math.PI*j/holeWidth);
+        for(const j of [0,holeWidth]) positions[3*at(holeBottom+1,i+j)+1]+=.07;
+      }
+    }
     const inHole=(row,i)=>row>=holeBottom && row<holeTop && holes.some(h=>((i-h.i+N)%N)<holeWidth);
     for(let row=0;row<rings.length-1;row++) for(let i=0;i<N;i++) {
       if(!inHole(row,i)) quad(at(row,i),at(row,i+1),at(row+1,i+1),at(row+1,i),(row+i)%2);
@@ -123,8 +131,8 @@
       for(let j=holeWidth;j>0;j--)corner(holeTop,j);
       for(let r=holeTop;r>holeBottom;r--)corner(r,0);
       const angle=rad(32), along=[sign*Math.sin(angle),-Math.cos(angle),0], across=[sign*Math.cos(angle),Math.sin(angle),0];
-      const pivot=[sign*.48,.65,0], center=add(pivot,scale(along,.60));
-      const cuff=angles.map(a=>put(add(center,add(scale(across,.22*Math.cos(a)),[0,0,.21*Math.sin(a)]))));
+      const pivot=[sign*.48,.65,0], center=add(pivot,scale(along,ease?.54:.60));
+      const cuff=angles.map(a=>put(add(center,add(scale(across,(ease?.255:.22)*Math.cos(a)),[0,0,(ease?.26:.21)*Math.sin(a)]))));
       const middle=loop.map((id,j)=>put(mix(point(Float64Array.from(positions),id),point(Float64Array.from(positions),cuff[j]),.52)));
       for(let j=0;j<loop.length;j++) {
         const k=(j+1)%loop.length;
@@ -141,10 +149,18 @@
     return {positions:Float64Array.from(live.flatMap(i=>positions.slice(3*i,3*i+3))),faces:faces.map(remap),seams:seams.map(remap),neck:remap(neck),hem:remap(hem),cuffs:cuffs.map(remap)};
   }
 
+  // Compliance / dt², as in the original cloth distance solver. The knit
+  // preset is more extensible and easier to bend; no change in mass or drag.
+  const MATERIALS=Object.freeze({
+    original:Object.freeze({stretch:.015,bend:5}),
+    knit:Object.freeze({stretch:.075,bend:12}),
+  });
   class Doll {
-    constructor({gravity=GRAVITY}={}) {
-      Object.assign(this,shirt());
-      this.gravity=gravity;this.tick=0;this.parts=bodyAt(0);
+    constructor({gravity=GRAVITY,ease=false,material='original',returnArm=false}={}) {
+      Object.assign(this,shirt(ease));
+      if(!Object.hasOwn(MATERIALS,material))throw new Error('unknown doll material');
+      this.material=MATERIALS[material];this.returnArm=returnArm;
+      this.gravity=gravity;this.tick=0;this.parts=bodyAt(0,returnArm);
       this.previous=this.positions.slice();this.rest=this.positions.slice();
       this.velocity=new Float64Array(this.positions.length);
       this.mass=new Float64Array(this.positions.length/3).fill(1);
@@ -173,7 +189,7 @@
       this.contact.up+=correction[1];this.contact.total+=Math.hypot(...correction);this.contact.faces++;
     }
     step() {
-      this.previous.set(this.positions);this.tick++;this.parts=bodyAt(this.tick);
+      this.previous.set(this.positions);this.tick++;this.parts=bodyAt(this.tick,this.returnArm);
       this.contact={up:0,total:0,faces:0};
       for(let i=0;i<this.positions.length;i++){
         if(i%3===1)this.velocity[i]-=this.gravity*DT;
@@ -182,13 +198,13 @@
       for(const e of this.edges)e.lambda=0;
       for(const e of this.bends)e.lambda=0;
       for(let i=0;i<8;i++) {
-        for(const e of this.edges)projectDistance(this.positions,this.mass,e,.015);
-        for(const e of this.bends)projectDistance(this.positions,this.mass,e,5);
+        for(const e of this.edges)projectDistance(this.positions,this.mass,e,this.material.stretch);
+        for(const e of this.bends)projectDistance(this.positions,this.mass,e,this.material.bend);
         if(i>=5)projectSelfContacts(this.positions,this.previous,this.mass,this.faces);
         for(const f of this.faces)for(const part of this.parts) this.project(f,part);
       }
       for(let i=0;i<this.positions.length;i++)this.velocity[i]=(this.positions[i]-this.previous[i])/DT*.965;
     }
   }
-  return {Doll,shirt,bodyAt,pose,closest,box,overlap,toLocal,fromLocal,yawPoint,add,sub,scale,dot,cross,unit,clamp,mix,DT,GRAVITY,SKIN,STAGES,TICKS};
+  return {Doll,shirt,bodyAt,pose,closest,box,overlap,toLocal,fromLocal,yawPoint,add,sub,scale,dot,cross,unit,clamp,mix,DT,GRAVITY,SKIN,STAGES,TICKS,MATERIALS};
 });
