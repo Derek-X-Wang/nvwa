@@ -108,7 +108,11 @@
       // A higher underarm seam reduces the length of bodice pulled by the
       // lifting sleeve. Preserve the neck, hem, rest vertex IDs and topology.
       for(const {i} of holes) {
-        for(let j=0;j<=holeWidth;j++) positions[3*at(holeBottom,i+j)+1]+=.13+.035*Math.sin(Math.PI*j/holeWidth);
+        for(let j=0;j<=holeWidth;j++) {
+          const v=3*at(holeBottom,i+j),curve=Math.sin(Math.PI*j/holeWidth);
+          positions[v+1]+=.13+.018*curve;
+          positions[v]*=1-.068*curve;
+        }
         for(const j of [0,holeWidth]) positions[3*at(holeBottom+1,i+j)+1]+=.07;
       }
     }
@@ -131,8 +135,8 @@
       for(let j=holeWidth;j>0;j--)corner(holeTop,j);
       for(let r=holeTop;r>holeBottom;r--)corner(r,0);
       const angle=rad(32), along=[sign*Math.sin(angle),-Math.cos(angle),0], across=[sign*Math.cos(angle),Math.sin(angle),0];
-      const pivot=[sign*.48,.65,0], center=add(pivot,scale(along,ease?.54:.60));
-      const cuff=angles.map(a=>put(add(center,add(scale(across,(ease?.255:.22)*Math.cos(a)),[0,0,(ease?.26:.21)*Math.sin(a)]))));
+      const pivot=[sign*.48,.65,0], center=add(pivot,scale(along,ease ? .58 : .60));
+      const cuff=angles.map(a=>put(add(center,add(scale(across,(ease ? .24 : .22)*Math.cos(a)),[0,0,(ease ? .26 : .21)*Math.sin(a)]))));
       const middle=loop.map((id,j)=>put(mix(point(Float64Array.from(positions),id),point(Float64Array.from(positions),cuff[j]),.52)));
       for(let j=0;j<loop.length;j++) {
         const k=(j+1)%loop.length;
