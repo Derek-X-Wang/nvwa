@@ -1,3 +1,4 @@
+mod contact;
 mod math;
 mod metrics;
 mod snapshot;
@@ -69,6 +70,12 @@ fn print_measurements(
 // A numeric coordinate witness in stderr, with no mesh files or artifacts.
 // The canonical topology is reproducible from the published scene contract.
 fn witness(scene: &Scene) {
+    let (count, first) = metrics::crossing_witnesses(scene);
+    eprintln!(
+        "CROSSING {} {} pairs={count} first={first:?}",
+        scene.mode.name(),
+        scene.tick / SUBSTEPS
+    );
     for (index, body) in scene.bodies.iter().enumerate() {
         for id in body.nodes.clone() {
             let math::V(x, y, z) = scene.nodes[id].x;

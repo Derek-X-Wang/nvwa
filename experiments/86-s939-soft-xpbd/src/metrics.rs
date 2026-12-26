@@ -234,21 +234,31 @@ fn measure_body(scene: &Scene, index: usize) -> Result<BodyMetrics, String> {
     Ok(measured)
 }
 
-pub fn measure(scene: &Scene) -> Result<[BodyMetrics; 2], String> {
-    scene.validate_volume_state(scene.tick)?;
-    let mut result = [measure_body(scene, 0)?, measure_body(scene, 1)?];
+// Independent geometric referee: identical to the baseline's crossing
+// predicate and pair count. Report the first canonical pair of face indices
+// for a localized numeric regression witness. Same-body adjacency is absent.
+pub fn crossing_witnesses(scene: &Scene) -> (usize, Option<(usize, usize)>) {
     let mut crossing_pairs = 0;
-    for left in &scene.bodies[0].surface {
+    let mut first = None;
+    for (left_index, left) in scene.bodies[0].surface.iter().enumerate() {
         let l = left.map(|id| scene.nodes[id].x);
-        for right in &scene.bodies[1].surface {
+        for (right_index, right) in scene.bodies[1].surface.iter().enumerate() {
             let r = right.map(|id| scene.nodes[id].x);
             if [(0, 1), (1, 2), (2, 0)].iter().any(|&(a, b)| {
                 edge_crosses_triangle(l[a], l[b], r) || edge_crosses_triangle(r[a], r[b], l)
             }) {
                 crossing_pairs += 1;
+                first.get_or_insert((left_index, right_index));
             }
         }
     }
+    (crossing_pairs, first)
+}
+
+pub fn measure(scene: &Scene) -> Result<[BodyMetrics; 2], String> {
+    scene.validate_volume_state(scene.tick)?;
+    let mut result = [measure_body(scene, 0)?, measure_body(scene, 1)?];
+    let (crossing_pairs, _) = crossing_witnesses(scene);
     for body in &mut result {
         body.crossing_pairs = crossing_pairs;
     }

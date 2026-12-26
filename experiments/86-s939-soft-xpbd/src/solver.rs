@@ -500,6 +500,8 @@ impl Scene {
             }
             self.validate(next)?;
         }
+        crate::contact::project_envelopes(&mut self.nodes, &self.bodies[0], &self.bodies[1])?;
+        self.validate(next)?;
         Ok(())
     }
 

@@ -1,5 +1,5 @@
-use crate::math::{V, det, edges};
-use crate::metrics::measure;
+use crate::math::{V, det, edge_crosses_triangle, edges};
+use crate::metrics::{crossing_witnesses, measure};
 use crate::solver::{FRAMES, H, Mode, SUBSTEPS, Scene, growth};
 
 fn close(a: f64, b: f64, tolerance: f64) {
@@ -18,6 +18,22 @@ fn structured_mesh_mass_and_surface_contract() {
         assert_eq!(body.nodes.len(), 27);
         assert_eq!(body.tets.len(), 48);
         assert_eq!(body.surface.len(), 48);
+        let unique: std::collections::BTreeSet<_> = body
+            .surface
+            .iter()
+            .map(|face| {
+                let mut key = *face;
+                key.sort_unstable();
+                key
+            })
+            .collect();
+        assert_eq!(unique.len(), 48);
+        assert!(
+            body.surface
+                .iter()
+                .flatten()
+                .all(|id| body.nodes.contains(id))
+        );
         assert_eq!(body.interface.len(), 8);
         assert_eq!(body.interface_nodes.len(), 9);
         let volume = [1.0, 1.44][index];
@@ -126,6 +142,34 @@ fn analytic_constraints_match_central_differences() {
 
 #[test]
 fn signed_surface_measure_detects_known_overlap() {
+    // Freeze the geometric referee: a strict crossing counts, a coplanar
+    // segment or intended endpoint touch does not. Units are metres.
+    let face = [V(0.0, 0.0, 0.0), V(0.0, 1.0, 0.0), V(0.0, 0.0, 1.0)];
+    assert!(edge_crosses_triangle(
+        V(-0.01, 0.25, 0.25),
+        V(0.01, 0.25, 0.25),
+        face
+    ));
+    assert!(edge_crosses_triangle(
+        V(-2e-9, 0.25, 0.25),
+        V(2e-9, 0.25, 0.25),
+        face
+    ));
+    assert!(!edge_crosses_triangle(
+        V(-0.5e-9, 0.25, 0.25),
+        V(0.5e-9, 0.25, 0.25),
+        face
+    ));
+    assert!(!edge_crosses_triangle(
+        V(0.0, 0.25, 0.25),
+        V(0.01, 0.25, 0.25),
+        face
+    ));
+    assert!(!edge_crosses_triangle(
+        V(0.0, 0.25, 0.25),
+        V(0.0, 0.4, 0.25),
+        face
+    ));
     let mut scene = Scene::new(Mode::ZeroGrowth);
     // Initial 0.04 gap, rigid +0.06 translation yields 0.02 overlap.
     // This intentionally changes the support pose for measurement only.
@@ -139,8 +183,19 @@ fn signed_surface_measure_detects_known_overlap() {
     assert!(m[1].patch > 0.0);
     assert!(m[0].inside_samples > 0 && m[1].inside_samples > 0);
     assert!(m[0].crossing_pairs > 0);
+    assert_eq!(m[0].crossing_pairs, m[1].crossing_pairs);
+    assert_eq!(m[0].crossing_pairs, crossing_witnesses(&scene).0);
     close(m[0].volume_error, 0.0, 1e-12);
     close(m[1].volume_error, 0.0, 1e-12);
+    // The independent referee must see the event projection remove the
+    // deliberate overlap, without changing the old crossing predicate.
+    crate::contact::project_envelopes(&mut scene.nodes, &scene.bodies[0], &scene.bodies[1])
+        .unwrap();
+    let repaired = measure(&scene).unwrap();
+    assert_eq!(
+        repaired[0].crossing_pairs, 0,
+        "analytic overlap persisted: {repaired:?}"
+    );
 }
 
 #[test]
@@ -233,6 +288,31 @@ fn growth_loads_other_body_and_replays_exactly() {
     assert!(
         worst_penetration < 0.03,
         "excess sampled penetration {worst_penetration} at (frame, body) {worst_at:?}; final metrics {result:?}"
+    );
+
+    // Exact historical regression: 0bdcca7 reported 8 cross-body triangle
+    // pairs at fixed-rest press frame 120 (t=2 s), with patch areas ~1.084
+    // and ~1.023 m², despite all ten distance samples per triangle clearing.
+    // The same mesh starts separated by 40 mm and with zero crossings.
+    let mut press = Scene::new(Mode::Press);
+    let initial = measure(&press).unwrap();
+    for body in initial {
+        close(body.closest_sample_gap, 0.04, 1e-12);
+        assert_eq!(body.crossing_pairs, 0);
+        assert_eq!(body.inside_samples, 0);
+    }
+    for _ in 0..120 * SUBSTEPS {
+        press.step().unwrap();
+    }
+    let hold = measure(&press).unwrap();
+    let (crossings, first) = crossing_witnesses(&press);
+    assert!(
+        hold.iter().all(|body| body.patch > 0.02),
+        "press lost contact at frame 120: {hold:?}"
+    );
+    assert_eq!(
+        crossings, 0,
+        "press frame 120 t=2s crossed {crossings} triangle pairs, first canonical face pair {first:?}, patch/gap/penetration {hold:?}"
     );
 }
 
