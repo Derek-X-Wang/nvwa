@@ -71,3 +71,46 @@ steps or how it looks to a person. The job is text only on a free standard
 hosted runner; no asset, image or artifact is made. Nothing was run on the Mac.
 The requested kb skill was not at the known paths, so the task went ahead
 without it, as allowed.
+
+## Result
+
+Source `b577886d149ed8c20d54553e659b51af5bf28df8`,
+[run 51999424977](https://github.com/Derek-X-Wang/nvwa/actions/runs/51999424977), 5m37s, first and only run.
+All gates pass. There is no failing gate. The upper-shear-7 wall input
+replayed to within 1e-10 of its record, so the older fallback was not used.
+
+| Measure | Bodies moving | Bodies still | No collider |
+| --- | ---: | ---: | ---: |
+| Cloth faces near lower / upper, hold end | 101 / 50 | 7 / 44 | crosses both |
+| Peak crossing pairs, lower / upper | 0 / 0 | 0 / 0 | 79 / 138 |
+| Peak cloth points inside, lower / upper | 0 / 0 | 0 / 0 | 171 / 106 |
+| Smallest sampled gap to a body | .0090 | .0090 | |
+| Self crossings / points behind wall | 0 / 0 | 0 / 0 | 0 / 0 |
+| Largest edge stretch / compression, whole run | 3.56% / 1.90% | 2.94% / .92% | 1.46% / .53% |
+| Hem distance from wall, hold end | .988 | .517 | .100 |
+
+- Response at hold end against still bodies: largest point move .555, mean
+  .217. The hem moves out .471 and up .165.
+- Hold, last .5 s: largest drift .0047, center drift .00010, highest mean
+  speed .0015. The fastest single point still reaches .101 units/s, so a
+  small local chatter remains.
+- Return: within .05 of still bodies from the end of the release. At the end
+  the largest difference is .0170 and the mean .0010. The largest difference
+  stays at .017 from 1 s after the release on, so it is a small local offset
+  that did not settle out, not a slow recovery. Its cause was not examined.
+- No adhesion: with the bodies removed, the cloth equals the no-collider copy
+  bit for bit for .5 s and falls .107 toward the wall.
+
+Not exercised: the cloth never came within .025 of itself, and in the contact
+arms it never reached the wall clearance. Those zeros show no violation here;
+they do not test folding or wall contact. Friction, finer cloth, sleeves or
+sewn shapes, and contact between steps are also untested.
+
+## Offline plan, not started
+
+1. Needs an explicit slot. Freeze this source and run; no solver change.
+2. Record body and cloth points every 1/60 s for `moving` and `static`, with a
+   hash per frame, and check them against the values above.
+3. Make one local page that only plays those frames, side by side, from the
+   side and at 45 degrees. It does not solve anything or use the network.
+4. A person then judges it. The approved wall demo stays the shown version.
