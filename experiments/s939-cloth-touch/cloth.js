@@ -16,7 +16,6 @@
   const CYLINDER_DRAW_HALF_LENGTH = 2.8; // extends beyond the interactive grip range
   const GRAB_SPEED = 5; // units per simulated second
   const RELEASE_CONTACT_TICKS = 8;
-  const RELEASE_DAMP_TICKS = 24; // 0.2 s, then the ordinary free solver resumes
   const TEAR_RATIO = 1.8;
   const TEAR_TICKS = 4;
   const ALPHA_MIN = 0.32;
@@ -236,27 +235,6 @@
     p[b + 2] += wb * scale * dz;
   }
 
-  // Dampen axial relative velocity through the same live distance gradients
-  // used by the position solve. Each bounded impulse removes relative kinetic
-  // energy and preserves pair momentum for two free vertices. Anchors have
-  // zero inverse mass, and uniform translation is unaffected.
-  function dampDistanceVelocity(p, v, mass, edge, damping) {
-    const a = edge.a * 3, b = edge.b * 3;
-    const wa = mass[edge.a], wb = mass[edge.b];
-    if (wa + wb === 0) return;
-    const dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2];
-    const squared = dx * dx + dy * dy + dz * dz;
-    if (squared < 1e-20) return;
-    const rate = (v[b] - v[a]) * dx + (v[b + 1] - v[a + 1]) * dy + (v[b + 2] - v[a + 2]) * dz;
-    const impulse = damping * rate / ((wa + wb) * squared);
-    v[a] += wa * impulse * dx;
-    v[a + 1] += wa * impulse * dy;
-    v[a + 2] += wa * impulse * dz;
-    v[b] -= wb * impulse * dx;
-    v[b + 1] -= wb * impulse * dy;
-    v[b + 2] -= wb * impulse * dz;
-  }
-
   class Cloth {
     constructor({ mode = 'flat', material = 'stretch', elasticity = 0.45, tear = false, gravity = 6 } = {}) {
       if (mode !== 'flat' && mode !== 'cylinder') throw new Error('invalid cloth mode');
@@ -274,7 +252,6 @@
       this.inverseMass = this.baseMass.slice();
       this.grabs = new Map();
       this.releaseContacts = new Map();
-      this.releaseDamping = null;
       this.cells = [];
       this.tearEvent = null;
       this.maxStep = 0;
@@ -365,7 +342,6 @@
           Array.from(this.grabs.values()).some(grab => grab.vertex === vertex)) return false;
       const at = point(this.positions, vertex);
       this.releaseContacts.delete(vertex);
-      this.releaseDamping = null;
       this.grabs.set(id, { vertex, target: at.slice(), applied: at, lambda: [0, 0, 0] });
       return true;
     }
@@ -386,17 +362,6 @@
       // Its target never follows the unfulfilled pointer request. The vertex
       // keeps its existing velocity and free mass; no release impulse is set.
       this.releaseContacts.set(grab.vertex, { target: point(this.positions, grab.vertex), age: 0, alpha: 0, lambda: [0, 0, 0] });
-      // A heavily stretched hanging sheet can turn position corrections into
-      // a large upward rebound when the last kinematic hold opens. A short,
-      // strain-dependent internal damping window absorbs that elastic energy.
-      // No damping is armed for unloaded release, Cotton, or the cylinder.
-      if (this.mode === 'flat' && this.material === 'stretch' && this.grabs.size === 0) {
-        let tension = 0;
-        for (const edge of this.edges.values()) tension += Math.max(0, this.edgeRatio(edge) - 1);
-        tension /= this.edges.size;
-        const strength = 0.85 * clamp(tension / 0.15, 0, 1);
-        this.releaseDamping = strength > 0 ? { strength, remaining: RELEASE_DAMP_TICKS } : null;
-      }
     }
 
     edgeRatio(edge) {
@@ -437,6 +402,7 @@
         grab.lambda.fill(0);
         this.targetLag = Math.max(this.targetLag, delta(grab.applied, grab.target));
       }
+      this.traceStep?.('predicted', -1, p);
       const cotton = this.material === 'cotton';
       if (this.mode === 'flat') this.selfContacts = { total: 0, tail: 0 };
       const stretch = cotton ? 0.002 + 0.035 * this.elasticity ** 2 : stretchAlpha(this.elasticity);
@@ -467,7 +433,9 @@
           }
         }
         for (const e of this.edges.values()) projectDistance(p, this.inverseMass, e, stretch);
+        this.traceStep?.('distance', iteration, p);
         for (const e of this.bends) projectDistance(p, this.inverseMass, e, 8 + 6 * this.elasticity);
+        this.traceStep?.('bend', iteration, p);
         for (const [vertex, contact] of this.releaseContacts) {
           const offset = vertex * 3;
           const w = this.inverseMass[vertex];
@@ -478,6 +446,7 @@
             p[offset + k] += w * dl;
           }
         }
+        this.traceStep?.('release', iteration, p);
         if (this.mode === 'cylinder') {
           for (let v = 0; v < this.inverseMass.length; v++) {
             if (this.inverseMass[v]) projectCylinder(p, 3 * v);
@@ -490,6 +459,7 @@
         } else if (iteration >= ITERATIONS - 3) {
           projectSelfContacts(p, this.previous, this.inverseMass, this.faces, this.selfContacts);
         }
+        this.traceStep?.('contact', iteration, p);
       }
       this.maxStep = 0;
       for (let v = 0; v < this.baseMass.length; v++) {
@@ -502,15 +472,6 @@
         this.velocities[i] = this.baseMass[v] * dx / DT * 0.965;
         this.velocities[i + 1] = this.baseMass[v] * dy / DT * 0.965;
         this.velocities[i + 2] = this.baseMass[v] * dz / DT * 0.965;
-      }
-      if (this.releaseDamping) {
-        const { strength, remaining } = this.releaseDamping;
-        const damping = strength * remaining / RELEASE_DAMP_TICKS;
-        // Two symmetric sweeps drive relative stretch/compression rates down
-        // without damping a freely translating patch or moving a vertex.
-        for (const edge of this.edges.values()) dampDistanceVelocity(p, this.velocities, this.inverseMass, edge, damping);
-        for (const edge of this.edges.values()) dampDistanceVelocity(p, this.velocities, this.inverseMass, edge, damping);
-        if (--this.releaseDamping.remaining === 0) this.releaseDamping = null;
       }
       this.gripError = 0;
       for (const grab of this.grabs.values()) {

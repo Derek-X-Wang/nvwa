@@ -312,6 +312,37 @@ test('same input at original and doubled face density reports hosted CPU pair co
   }
 });
 
+// True material area is the cross-product magnitude, independent of bending
+// orientation. Compare it with projected area and actual edge compression
+// to distinguish folded cloth from triangles that have physically collapsed.
+function elementTrace(cloth, positions) {
+  const regions={left:{areas:[],edges:[],projectedOnly:0},right:{areas:[],edges:[],projectedOnly:0}};
+  const severe=[];
+  for(const face of cloth.faces){
+    const [a,b,c]=face.map(v=>point(positions,v));
+    const normal=cross(sub(b,a),sub(c,a));
+    const area=length(normal)/(SPACING*SPACING);
+    const projected=Math.abs(normal[2])/(SPACING*SPACING);
+    const region=regions[face.reduce((sum,v)=>sum+v%GRID,0)/3<(GRID-1)/2?'left':'right'];
+    region.areas.push(area);
+    if(projected<0.3 && area>=0.7) region.projectedOnly++;
+    if(area<0.3) severe.push({face,area,projected});
+  }
+  for(const edge of cloth.edges.values()){
+    const region=regions[(edge.a%GRID+edge.b%GRID)/2<(GRID-1)/2?'left':'right'];
+    region.edges.push(length(sub(point(positions,edge.a),point(positions,edge.b)))/edge.rest);
+  }
+  const measure=values=>{
+    const sorted=values.slice().sort((a,b)=>a-b);
+    return {count:sorted.length,min:sorted[0],p05:sorted[Math.floor(sorted.length*0.05)],
+      below30:sorted.filter(v=>v<0.3).length,below50:sorted.filter(v=>v<0.5).length,
+      below70:sorted.filter(v=>v<0.7).length,above180:sorted.filter(v=>v>1.8).length};
+  };
+  return {left:{area:measure(regions.left.areas),edge:measure(regions.left.edges),foldedOnly:regions.left.projectedOnly},
+    right:{area:measure(regions.right.areas),edge:measure(regions.right.edges),foldedOnly:regions.right.projectedOnly},
+    worst:severe.sort((a,b)=>a.area-b.area).slice(0,4)};
+}
+
 // Observable release gate declared against a matched no-drag control. The
 // corner may still oscillate; it must have recovered most of its hanging
 // span within one second, without held or intersecting material.
@@ -320,7 +351,7 @@ test('hanging lower-left returns down within one second of center release',t=>{
   const camera=projection('flat');
   const grabbed=index((GRID-1)/2,(GRID-1)/2), tail=index(GRID-1,0);
   let origin, releaseCorner;
-  const samples=[], windows=[];
+  const samples=[], windows=[], elementFrames=[];
   let windowContact=0, windowTailContact=0, peakUp=0, peakDown=0;
   let maxReleaseStep=0;
   const normalVelocity=(model,v)=>{
@@ -345,7 +376,31 @@ test('hanging lower-left returns down within one second of center release',t=>{
       releaseCorner=point(cloth.positions,tail);
       cloth.endGrab('center');
     }
-    cloth.step();
+    const traceTicks=[60,72,84,96,108,120,121,124,128,132,135,150];
+    if(traceTicks.includes(i+1)){
+      let previous=cloth.positions.slice();
+      const stageTotals={};
+      const stages=[];
+      cloth.traceStep=(stage,iteration,p)=>{
+        const sum=stageTotals[stage] ||= {cornerDy:0,leftDy:0,rightDy:0,maxShift:0};
+        sum.cornerDy+=p[tail*3+1]-previous[tail*3+1];
+        for(let v=0;v<GRID*GRID;v++){
+          const offset=v*3;
+          const dy=p[offset+1]-previous[offset+1];
+          if(v%GRID<(GRID-1)/2) sum.leftDy+=dy;
+          else sum.rightDy+=dy;
+          sum.maxShift=Math.max(sum.maxShift,length(sub(point(p,v),point(previous,v))));
+        }
+        if(stage==='predicted' || (iteration===6 && ['distance','bend','release','contact'].includes(stage))){
+          stages.push({stage,iteration,cornerY:p[tail*3+1],elements:elementTrace(cloth,p)});
+        }
+        previous=p.slice();
+      };
+      cloth.step();
+      cloth.traceStep=null;
+      elementFrames.push({tick:cloth.tick,cornerY:cloth.positions[tail*3+1],cornerVy:cloth.velocities[tail*3+1],
+        stageTotals,stages});
+    }else cloth.step();
     idle.step();
     if(cloth.tick>120){
       windowContact+=cloth.selfContacts.total;
@@ -365,7 +420,6 @@ test('hanging lower-left returns down within one second of center release',t=>{
         crossings:selfCrossings(cloth),grabs:cloth.grabs.size,releaseContacts:cloth.releaseContacts.size,
         cornerMass:cloth.inverseMass[tail],gripMass:cloth.inverseMass[grabbed],
         fixedVertices:Array.from(cloth.inverseMass).filter(m=>m===0).length,
-        releaseDamping:cloth.releaseDamping?.remaining || 0,
         cornerEdgeRatios:Array.from(cloth.edges.values()).filter(e=>e.a===tail||e.b===tail).map(e=>cloth.edgeRatio(e))});
       windows.push({throughTick:cloth.tick,contactCorrections:windowContact,tailContactCorrections:windowTailContact,peakUp,peakDown});
       windowContact=0; windowTailContact=0; peakUp=0; peakDown=0;
@@ -375,6 +429,7 @@ test('hanging lower-left returns down within one second of center release',t=>{
   const criteria={height:0.075*SIDE,displacement:0.125*SIDE,lateSelfCrossings:0,
     downward: last.corner[1]<previous.corner[1] || (Math.abs(last.verticalGap)<SPACING && Math.abs(last.velocity[1])<0.25)};
   t.diagnostic(JSON.stringify({squareReleaseGate:{criteria,samples,windows,maxReleaseStep}}));
+  for(const frame of elementFrames) t.diagnostic(JSON.stringify({elementFrame:frame}));
   assert.ok(Math.abs(last.verticalGap)<=criteria.height,'corner height remains above/below recovery band');
   assert.ok(last.displacement<=criteria.displacement,'corner remains contracted away from idle position');
   assert.ok(criteria.downward,'corner must be falling back or already near its idle height with low vertical speed');
@@ -385,5 +440,4 @@ test('hanging lower-left returns down within one second of center release',t=>{
   assert.equal(last.cornerMass,1);
   assert.equal(last.gripMass,1);
   assert.equal(last.fixedVertices,GRID);
-  assert.equal(last.releaseDamping,0);
 });
