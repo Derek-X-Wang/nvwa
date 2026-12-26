@@ -16,6 +16,7 @@
   const CONTACT_RADIUS = CYLINDER_RADIUS + SKIN;
   const CYLINDER_DRAW_HALF_LENGTH = 2.8; // extends beyond the interactive grip range
   const GRAB_SPEED = 5; // units per simulated second
+  const RELEASE_CONTACT_TICKS = 8;
   const TEAR_RATIO = 1.8;
   const TEAR_TICKS = 4;
   const ALPHA_MIN = 0.32;
@@ -84,6 +85,7 @@
       this.baseMass = new Float64Array(GRID * GRID).fill(1);
       this.inverseMass = this.baseMass.slice();
       this.grabs = new Map();
+      this.releaseContacts = new Map();
       this.cells = [];
       this.tearEvent = null;
       this.maxStep = 0;
@@ -173,6 +175,7 @@
           !this.baseMass[vertex] || this.grabs.has(id) ||
           Array.from(this.grabs.values()).some(grab => grab.vertex === vertex)) return false;
       const at = point(this.positions, vertex);
+      this.releaseContacts.delete(vertex);
       this.grabs.set(id, { vertex, target: at.slice(), applied: at });
       return true;
     }
@@ -185,7 +188,14 @@
     }
 
     endGrab(id) {
+      const grab = this.grabs.get(id);
+      if (!grab) return;
       this.grabs.delete(id);
+      // Let contact resistance disappear continuously. The temporary contact
+      // starts at the actual released position, so it has no initial strain.
+      // Its target never follows the unfulfilled pointer request. The vertex
+      // keeps its existing velocity and free mass; no release impulse is set.
+      this.releaseContacts.set(grab.vertex, { target: point(this.positions, grab.vertex), age: 0, alpha: 0, lambda: [0, 0, 0] });
     }
 
     edgeRatio(edge) {
@@ -226,9 +236,30 @@
       const stretch = stretchAlpha(this.elasticity);
       for (const e of this.edges.values()) e.lambda = 0;
       for (const e of this.bends) e.lambda = 0;
+      for (const [vertex, contact] of this.releaseContacts) {
+        contact.age++;
+        if (contact.age > RELEASE_CONTACT_TICKS) {
+          this.releaseContacts.delete(vertex);
+          continue;
+        }
+        // A stationary weakening XPBD contact. Resistance falls as the
+        // contact opens, without changing any of the cloth's edge compliance.
+        contact.alpha = (contact.age / (RELEASE_CONTACT_TICKS + 1 - contact.age)) ** 2;
+        contact.lambda.fill(0);
+      }
       for (let iteration = 0; iteration < ITERATIONS; iteration++) {
         for (const e of this.edges.values()) projectDistance(p, this.inverseMass, e, stretch);
         for (const e of this.bends) projectDistance(p, this.inverseMass, e, 8 + 6 * this.elasticity);
+        for (const [vertex, contact] of this.releaseContacts) {
+          const offset = vertex * 3;
+          const w = this.inverseMass[vertex];
+          for (let k = 0; k < 3; k++) {
+            const error = p[offset + k] - contact.target[k];
+            const dl = (-error - contact.alpha * contact.lambda[k]) / (w + contact.alpha);
+            contact.lambda[k] += dl;
+            p[offset + k] += w * dl;
+          }
+        }
         if (this.mode === 'cylinder') {
           for (let v = 0; v < this.inverseMass.length; v++) {
             if (this.inverseMass[v]) projectCylinder(p, 3 * v);
@@ -374,6 +405,9 @@
     const firstResponse = loaded.frames.findIndex((frame, i) => i >= GRAB_TICK &&
       Math.abs(frame.pinchSpan - control.frames[i].pinchSpan) > 0.0001);
     function summarize(run) {
+      // Record the actual largest whole-step displacement, including every
+      // transitional release tick and every subsequent unrestricted tick.
+      const releasePeak = run.frames.slice(RELEASE_TICK).reduce((a, b) => a.maxStep >= b.maxStep ? a : b);
       return {
         heldSpan: run.frames[held].pinchSpan,
         heldMeanTension: run.frames[held].meanTension,
@@ -382,6 +416,8 @@
         peakRatio: Math.max(...run.frames.map(frame => frame.maxRatio)),
         lowestAlpha: Math.min(...run.frames.map(frame => frame.minAlpha)),
         maxVertexStep: Math.max(...run.frames.map(frame => frame.maxStep)),
+        releaseMaxVertexStep: releasePeak.maxStep,
+        releaseMaxVertexStepTick: releasePeak.tick,
         maxGripError: Math.max(...run.frames.map(frame => frame.gripError)),
         maxTargetLag: Math.max(...run.frames.map(frame => frame.targetLag)),
         minRadius: options.mode === 'cylinder' ? Math.min(...run.frames.map(frame => frame.minRadius)) : null,

@@ -58,6 +58,16 @@ test('generated relaxed square has intact topology and no motion at zero gravity
   assert.equal(m.threadEdges, 0);
   assert.equal(cloth.tearEvent, null);
   assert.equal(cloth.faces.length, INITIAL_FACES);
+  // Contact opening at rest has no stored strain and cannot create motion.
+  const v = index(7, 7);
+  assert.ok(cloth.beginGrab('resting', v));
+  cloth.endGrab('resting');
+  tick(cloth, 8);
+  assert.equal(cloth.releaseContacts.size, 1);
+  cloth.step();
+  assert.equal(cloth.releaseContacts.size, 0);
+  for (let i = 0; i < cloth.positions.length; i++) near(cloth.positions[i], cloth.rest[i]);
+  near(cloth.metrics().maxStep, 0);
 });
 
 test('one slider makes a directly measured distance constraint more compliant', t => {
@@ -96,11 +106,16 @@ test('grab responds on the next fixed tick, with speed limiting and distinct sim
   near(cloth.gripError, 0);
   assert.ok(cloth.targetLag > 0);
   assert.ok(cloth.maxStep < SPACING);
+  const releasedAt = point(cloth.positions, a);
+  const releasedVelocity = point(cloth.velocities, a);
   cloth.endGrab(1);
+  assert.deepEqual(cloth.releaseContacts.get(a).target, releasedAt);
+  assert.deepEqual(point(cloth.velocities, a), releasedVelocity);
   cloth.endGrab(2);
   tick(cloth, 30);
   finite(cloth);
   assert.equal(cloth.grabs.size, 0);
+  assert.equal(cloth.releaseContacts.size, 0);
   assert.equal(cloth.faces.length, INITIAL_FACES);
 });
 
@@ -253,7 +268,12 @@ function measuredReplay(t, options) {
         heldMeanTensionDelta: report.loadedMinusControl.heldMeanTension,
       },
       topology: { controlFaces: control.finalFaces, loadedFaces: loaded.finalFaces, event: loaded.tearEvent },
-      continuity: { controlMaxStep: control.maxVertexStep, loadedMaxStep: loaded.maxVertexStep },
+      continuity: {
+        criterion: SPACING,
+        controlMaxStep: control.maxVertexStep, loadedMaxStep: loaded.maxVertexStep,
+        controlReleaseMaxStep: control.releaseMaxVertexStep, controlReleaseMaxStepTick: control.releaseMaxVertexStepTick,
+        loadedReleaseMaxStep: loaded.releaseMaxVertexStep, loadedReleaseMaxStepTick: loaded.releaseMaxVertexStepTick,
+      },
     },
     comparisonMs: performance.now() - started, ...report,
   }));
@@ -297,5 +317,6 @@ test('viewer replay driver has the same tick boundary and ends with both pinches
   }
   assert.equal(replay.next(), false);
   assert.equal(cloth.grabs.size, 0);
+  assert.equal(cloth.releaseContacts.size, 0);
   finite(cloth);
 });
