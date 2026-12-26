@@ -1,0 +1,34 @@
+name: S974 quickplay branch check
+on:
+  push:
+    branches: [brain/nvwa-s974-quickplay]
+permissions:
+  contents: read
+jobs:
+  offline-quickplay:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-quickplay' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm exact public source and original physics
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          base=19209eb573d3b7310a378a69af053bd15bcf6aaa
+          git fetch --no-tags --depth=1 origin "$base"
+          test "$(git rev-parse "$base^{commit}")" = "$base"
+          git diff --quiet "$base" HEAD -- experiments/s939-cloth-touch experiments/s955-doll/doll.js experiments/s955-doll/audit.js experiments/s955-doll/check.js experiments/s955-doll/replay.html experiments/s955-doll/bundle.py
+      - name: Preserve original cloth and garment controls
+        timeout-minutes: 5
+        run: |
+          node --test --test-concurrency=1 experiments/s939-cloth-touch/replay.test.js experiments/s939-cloth-touch/witness.test.js >/dev/null 2>&1
+          node experiments/s955-doll/check.js >/dev/null 2>&1
+          printf 'ORIGINAL_CONTROLS=PASS\n'
+      - name: Bake inside ephemeral runner and exercise cold offline Chrome
+        timeout-minutes: 10
+        run: python3 -B experiments/s955-doll/quick_browser_smoke.py

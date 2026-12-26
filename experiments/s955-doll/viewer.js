@@ -60,18 +60,28 @@
   let topology=null;
   const frames=[],summaries=[];
   let recording=true,playing=false,startTime=0,startFrame=0,current=0;
+  const baked=typeof DollReplayData!=='undefined';
+  let sampleTicks=baked?null:DollAudit.SAMPLE;
+  const evidence={mode:baked?'baked':'live',sampleCount:0,solveCalls:0,firstPaintMs:null,readyMs:null};
+  window.DollReplayEvidence=evidence;
   function normalsFor(positions,faces){
     const normal=Array.from({length:positions.length/3},()=>[0,0,0]);
     const p=v=>positions.slice(v*3,v*3+3);
     for(const f of faces){const n=cross(sub(p(f[1]),p(f[0])),sub(p(f[2]),p(f[0])));for(const v of f)normal[v]=add(normal[v],n);}
     return normal.flatMap(unit);
   }
+  const stageAt=tick=>tick<=300?'Static gravity + settling':tick<=660?'Slow turn + settling':'Arm raise + settling';
+  function sample(index){
+    index=Math.max(0,Math.min(frames.length-1,index));
+    const i=Math.floor(index),a=frames[i],b=frames[Math.min(i+1,frames.length-1)],t=index-i;
+    const tick=a.metric.tick+(b.metric.tick-a.metric.tick)*t;
+    const positions=a.positions.map((x,k)=>x+(b.positions[k]-x)*t);
+    return {tick,positions,metric:a.metric,stage:stageAt(tick)};
+  }
   function paint(index){
     if(!frames.length)return;
     current=Math.max(0,Math.min(frames.length-1,index));
-    const i=Math.floor(current),a=frames[i],b=frames[Math.min(i+1,frames.length-1)],t=current-i;
-    const tick=a.metric.tick+(b.metric.tick-a.metric.tick)*t;
-    const positions=a.positions.map((x,k)=>x+(b.positions[k]-x)*t);
+    const {tick,positions,metric:f,stage}=sample(current);
     const dpr=Math.min(2,window.devicePixelRatio||1),w=Math.round(canvas.clientWidth*dpr),h=Math.round(canvas.clientHeight*dpr);
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     gl.viewport(0,0,w,h);gl.uniform2fv(uniform('size'),[2/4.12*h/w,2/4.12]);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -82,18 +92,26 @@
     const rim=[topology.neck,topology.hem,...topology.cuffs].flatMap(ids=>ids.flatMap((v,k)=>[v,ids[(k+1)%ids.length]]));
     draw(positions,normals,[...topology.seams.flat(),...rim],[.20,.39,.36],gl.LINES);
     $('time').value=String(Math.round(current));$('clock').textContent=(tick*DT).toFixed(2)+' s';
-    const f=a.metric;$('body').textContent=f.solid.faces.crossings;$('self').textContent=f.self.transverse+f.self.coplanar;
+    $('body').textContent=f.solid.faces.crossings;$('self').textContent=f.self.transverse+f.self.coplanar;
     $('neck').textContent=f.neck.delta[1].toFixed(3);$('hem').textContent=f.hem.delta[1].toFixed(3);$('speed').textContent=f.meanSpeed.toFixed(3);
-    if(!recording)$('stage').textContent=tick<=300?'Static gravity + settling':tick<=660?'Slow turn + settling':'Arm raise + settling';
+    if(!recording)$('stage').textContent=stage;
+    if(evidence.firstPaintMs===null){if(baked)gl.finish();evidence.firstPaintMs=performance.now();}
   }
-  const iterator=DollAudit.replay();
+  function ready(){
+    recording=false;
+    evidence.sampleCount=frames.length;
+    $('result').textContent=summaries.map(s=>`${s.name}: ${s.pass?'PASS':'STOP'} · ${s.firstFailure?`${s.firstFailure.reason} at ${s.firstFailure.seconds.toFixed(2)} s`:`settled: ${s.settled}`}`).join('\n');
+    paint(0);
+    $('play').disabled=false;$('time').disabled=false;
+    evidence.readyMs=performance.now();
+  }
+  const iterator=baked?null:DollAudit.replay();
   function generate(){
     try{
+      evidence.solveCalls++;
       const item=iterator.next();
       if(item.done){
-        recording=false;$('play').disabled=false;$('time').disabled=false;
-        $('result').textContent=summaries.map(s=>`${s.name}: ${s.pass?'PASS':'STOP'} · ${s.firstFailure?`${s.firstFailure.reason} at ${s.firstFailure.seconds.toFixed(2)} s`:`settled: ${s.settled}`}`).join('\n');
-        paint(0);return;
+        ready();return;
       }
       const e=item.value;
       if(!topology)topology=e.doll;
@@ -102,10 +120,19 @@
       setTimeout(generate,0);
     }catch(error){$('stage').textContent=`Replay stopped: ${error.message}`;}
   }
+  async function loadBaked(){
+    try{
+      const data=await DollReplayData.load();
+      topology=data.topology;sampleTicks=data.sampleTicks;
+      frames.push(...data.frames);summaries.push(...data.summaries);
+      $('time').max=String(frames.length-1);
+      ready();
+    }catch(error){$('stage').textContent='Replay data rejected: '+(error instanceof Error?error.message:'invalid payload');}
+  }
   function animate(now){
     if(!playing)return;
     if(!startTime)startTime=now;
-    const next=startFrame+(now-startTime)/1000/(DollAudit.SAMPLE*DT);
+    const next=startFrame+(now-startTime)/1000/(sampleTicks*DT);
     paint(next);
     if(next>=frames.length-1){playing=false;$('play').textContent='Replay';return;}
     requestAnimationFrame(animate);
@@ -117,5 +144,5 @@
   };
   $('time').oninput=()=>{playing=false;$('play').textContent='Play';paint(Number($('time').value));};
   window.addEventListener('resize',()=>paint(current));
-  setTimeout(generate,0);
+  if(baked)loadBaked();else setTimeout(generate,0);
 })();
