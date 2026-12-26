@@ -1,0 +1,32 @@
+name: S974 mounted body rigid plane diagnostic
+on:
+  push:
+    branches: [brain/nvwa-s974-wall-plane]
+    paths:
+      - '.github/workflows/s974-wall-plane.yml'
+      - 'experiments/90-s974-wall-plane/**'
+permissions:
+  contents: read
+jobs:
+  wall-plane:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-wall-plane' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            experiments/89-s974-wall-contact
+            experiments/90-s974-wall-plane
+      - name: Exact source and single-plane measurements
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 8f17305fd5f191276a9e783a2c8e73ec83c3c223
+          git diff --exit-code HEAD^ HEAD -- experiments/89-s974-wall-contact
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+          node --version
+          node experiments/90-s974-wall-plane/check.cjs
