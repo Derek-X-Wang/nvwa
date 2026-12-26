@@ -1,14 +1,18 @@
-name: S1027 public V15 initial geometry gate
+name: S1027 public V15 long swatch
 on:
   push:
     branches: [brain/nvwa-s1027-v15-drape]
+    paths:
+      - '.github/workflows/s1027-v15-drape.yml'
+      - 'experiments/s1027-v15-drape/swatch.cjs'
+      - 'experiments/s1027-v15-drape/geometry.py'
 permissions:
   contents: read
 jobs:
-  geometry:
+  swatch:
     if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1027-v15-drape' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -32,16 +36,35 @@ jobs:
             /assets/characters/mpfb-b1-v15/licenses/
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: 3135512129589155e1fc211eb7ecec4f1529292c
+          path: long
+          persist-credentials: false
+          sparse-checkout: experiments/101-s1008-long-swatch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b577886d149ed8c20d54553e659b51af5bf28df8
+          path: proof
+          persist-credentials: false
+          sparse-checkout: experiments/97-s1008-wall-cloth
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 49cb68572cadce25e15f17f3c31306a0f33c85d4
+          path: cloth
+          persist-credentials: false
+          sparse-checkout: experiments/s939-cloth-touch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
           ref: 6ea5ba96c9600b7af8ddc610040915a1d09c6411
-          path: pinned
+          path: audit
           persist-credentials: false
           sparse-checkout: |
             experiments/s939-cloth-touch
             experiments/s955-doll
-      - name: Verify public source and first geometry gate
-        run: node source/experiments/s1027-v15-drape/preflight.cjs "$GITHUB_WORKSPACE/pinned"
-      - name: Check both source trees stayed clean
+      - name: Verify one exact long swatch against default and fuller V15
+        run: node source/experiments/s1027-v15-drape/swatch.cjs "$GITHUB_WORKSPACE/long" "$GITHUB_WORKSPACE/proof" "$GITHUB_WORKSPACE/cloth" "$GITHUB_WORKSPACE/audit"
+      - name: Check all source trees stayed clean
         if: ${{ always() }}
         run: |
-          test -z "$(git -C source status --porcelain --untracked-files=all)"
-          test -z "$(git -C pinned status --porcelain --untracked-files=all)"
+          for tree in source long proof cloth audit; do
+            test -z "$(git -C "$tree" status --porcelain --untracked-files=all)"
+          done

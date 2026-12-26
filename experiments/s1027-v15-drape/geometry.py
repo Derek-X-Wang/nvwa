@@ -80,7 +80,7 @@ def target(name, count):
     return rows
 
 
-def main():
+def body_geometry():
     before = authenticated()
     cage, polygons = obj("base.obj", "body")
     ids = sorted({i for face in polygons for i in face})
@@ -98,17 +98,26 @@ def main():
         for i, d in rows.items():
             for k in range(3):
                 fuller[i][k] += value * d[k]
+    return {"manifest": MANIFEST, "count": len(before), "preset": PRESET,
+            "stations": stations, "body": body, "fuller": [fuller[i] for i in ids],
+            "bodyFaces": triangles([tuple(index[i] for i in face) for face in polygons])}, cage, before
+
+
+def main():
+    data, cage, before = body_geometry()
+    if sys.argv[1:] == ["--body-only"]:
+        require(authenticated() == before, "source changed")
+        print(json.dumps(data, allow_nan=False, separators=(",", ":")))
+        return
+    require(not sys.argv[1:], "unexpected argument")
     garment_obj, garment_polygons = obj("garment/female_sportsuit01.obj")
     require(len(garment_obj) == 1797 and len(garment_polygons) == 1718, "sportsuit topology")
     mapping = parse_mapping(ASSETS / "garment/female_sportsuit01.mhclo", 1.0, 1797, observe_existing_mask=True)
     require(mapping["obj_file"] == "female_sportsuit01.obj", "sportsuit mapping identity")
     garment, scales = fit_rest(mapping, dict(enumerate(cage)))
     require(authenticated() == before, "source changed")
-    print(json.dumps({"manifest": MANIFEST, "count": len(before), "preset": PRESET,
-                      "stations": stations, "body": body, "fuller": [fuller[i] for i in ids],
-                      "bodyFaces": triangles([tuple(index[i] for i in face) for face in polygons]),
-                      "garment": garment, "garmentFaces": triangles(garment_polygons),
-                      "garmentScales": scales}, allow_nan=False, separators=(",", ":")))
+    data.update(garment=garment, garmentFaces=triangles(garment_polygons), garmentScales=scales)
+    print(json.dumps(data, allow_nan=False, separators=(",", ":")))
 
 
 if __name__ == "__main__":
