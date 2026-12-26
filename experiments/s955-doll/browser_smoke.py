@@ -98,9 +98,9 @@ def pixels(png):
     assert total > 1000 and teal > total * .005 and neutral > total * .005 and background > total * .1, 'actual canvas lacks garment, body or background colors'
 
 
-def smoke(tmp, chrome, driver):
+def smoke(tmp, chrome, driver, *, build=bundle, comparison=False, expected_fit=None):
     page = tmp / 'sample.html'
-    bundle(page, os.environ['GITHUB_SHA'])
+    build(page, os.environ['GITHUB_SHA'])
     profile = tmp / 'chrome-profile'
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -134,7 +134,9 @@ def smoke(tmp, chrome, driver):
             return False
 
     def record():
-        (tmp / 'owned-processes.json').write_text(json.dumps(ledger, default=lambda b: b.decode(errors='replace')))
+        receipt = json.dumps(ledger, default=lambda b: b.decode(errors='replace'))
+        (tmp / 'owned-processes.json').write_text(receipt)
+        print('OWNED_PROCESSES=' + receipt, flush=True)
 
     try:
         record()
@@ -158,6 +160,8 @@ def smoke(tmp, chrome, driver):
             if owned_browser:
                 ledger.append(owned_browser)
                 record()
+        if not owned_browser:
+            raise UnsupportedRenderer('browser PID identity unavailable')
         prefix = f'/session/{session}'
 
         def script(source):
@@ -171,7 +175,9 @@ def smoke(tmp, chrome, driver):
             request('POST', prefix + f'/element/{find(selector)}/click', {})
 
         request('POST', prefix + '/url', {'url': page.as_uri()})
-        canvas = find('#scene')
+        canvases = [find('#scene')]
+        if comparison:
+            canvases.append(find('#candidate-scene'))
 
         def state():
             return script("""const s=document.getElementById('stage').textContent;
@@ -188,25 +194,36 @@ def smoke(tmp, chrome, driver):
                 raise AssertionError(s['stage'])
             return s if s['ready'] else None
 
-        s = wait_for(generated, 240, 'offline page did not enable Play')
-        assert s['result'].count('PASS') == 3 and 'STOP' not in s['result'], 'staged browser replay did not reach all three stages'
-        linked = script("""const gl=document.getElementById('scene').getContext('webgl');
-            const p=gl&&gl.getParameter(gl.CURRENT_PROGRAM);
-            return !!(p&&gl.getProgramParameter(p,gl.LINK_STATUS)&&!gl.isContextLost());""")
+        s = wait_for(generated, 360 if comparison else 240, 'offline page did not enable Play')
+        if comparison:
+            assert 'Original: PASS / PASS / PASS / PASS' in s['result'], 'baseline browser phases did not pass'
+            assert script("return document.getElementById('result').dataset.accepted") == str(expected_fit).lower(), 'candidate browser fit disagrees with hosted numeric disposition'
+            print('BROWSER_COMPARISON=' + s['result'].replace('\n', ' | '))
+        else:
+            assert s['result'].count('PASS') == 3 and 'STOP' not in s['result'], 'staged browser replay did not reach all three stages'
+        linked = script("""return Array.from(document.querySelectorAll('canvas')).every(canvas=>{
+            const gl=canvas.getContext('webgl');const p=gl&&gl.getParameter(gl.CURRENT_PROGRAM);
+            return !!(p&&gl.getProgramParameter(p,gl.LINK_STATUS)&&!gl.isContextLost());});""")
         assert linked, 'actual canvas WebGL program did not link'
         print('WEBGL_LINK=PASS')
 
         def image_has_content(label):
-            encoded = request('GET', prefix + f'/element/{canvas}/screenshot')
-            png = base64.b64decode(encoded)
-            pixels(png)
-            print(f'NONBLANK={label}')
-            return hashlib.sha256(png).digest()
+            hashes = []
+            for index, canvas in enumerate(canvases):
+                encoded = request('GET', prefix + f'/element/{canvas}/screenshot')
+                png = base64.b64decode(encoded)
+                pixels(png)
+                print(f'NONBLANK={label}:{index}' if comparison else f'NONBLANK={label}')
+                hashes.append(hashlib.sha256(png).digest())
+            return tuple(hashes)
 
         images = [image_has_content('initial')]
         click('#play')
         wait_for(lambda: state()['button'] == 'Pause', 5, 'Play did not start')
-        for label, lower, upper in [('static', .25, 2.5), ('turn', 2.75, 5.5), ('arm_raise', 5.75, 9.0)]:
+        windows = [('static', .25, 2.5), ('turn', 2.75, 5.5), ('arm_raise', 5.75, 9.0)]
+        if comparison:
+            windows.append(('lowering', 9.25, 12.5))
+        for label, lower, upper in windows:
             def reached():
                 s = state()
                 if s['seconds'] > upper:
@@ -216,12 +233,24 @@ def smoke(tmp, chrome, driver):
             images.append(image_has_content(label))
             assert state()['seconds'] <= upper, f'capture did not finish inside {label} observation window'
         end = wait_for(lambda: (s if (s := state())['button'] == 'Replay' else None), 20, 'replay did not complete')
-        assert end['seconds'] == 9.0, 'replay did not reach the end hold'
+        assert end['seconds'] == (12.5 if comparison else 9.0), 'replay did not reach the end hold'
         images.append(image_has_content('end_hold'))
-        assert len(set(images)) >= 4, 'actual canvas images did not change during staged playback'
-        print('OFFLINE_BROWSER_SMOKE=PASS')
+        for index in range(len(canvases)):
+            assert len({pair[index] for pair in images}) >= 4, 'actual canvas images did not change during staged playback'
+        if comparison:
+            for button, seconds in [('prelift', 5.5), ('hold', 9.0), ('release', 12.5)]:
+                click('#' + button)
+                assert state()['seconds'] == seconds, 'shared phase button did not seek'
+                pair = image_has_content(button)
+                if button == 'hold':
+                    assert pair[0] != pair[1], 'the matched 75 degree images are identical'
+            print('MATCHED_BROWSER_SMOKE=PASS')
+        else:
+            print('OFFLINE_BROWSER_SMOKE=PASS')
     finally:
-        if session and (not owned_browser or identity(owned_browser['pid']) == owned_browser):
+        print('OWNED_BROWSER_RECHECK=' + str(bool(owned_browser and identity(owned_browser['pid']) == owned_browser)), flush=True)
+        print('OWNED_DRIVER_RECHECK=' + str(identity(process.pid) == owned_driver), flush=True)
+        if session and owned_browser and identity(owned_browser['pid']) == owned_browser:
             try:
                 request('DELETE', f'/session/{session}')
             except (OSError, RuntimeError):

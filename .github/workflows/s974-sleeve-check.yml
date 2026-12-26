@@ -42,4 +42,37 @@ jobs:
       - name: Measure all phases
         env:
           CONDITION: ${{ matrix.condition }}
-        run: node experiments/s974-sleeve/check.js "$CONDITION"
+        run: node experiments/s974-sleeve/check.js "$CONDITION" --verify-dispositions
+  browser:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s974-sleeve' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - condition: original
+            expected: 'true'
+          - condition: combined
+            expected: 'true'
+          - condition: knit
+            expected: 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm source and runner
+        run: |
+          test "$(uname -s)" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'SOURCE_HEAD=%s\n' "$GITHUB_SHA"
+      - name: Actual offline browser replay
+        env:
+          CONDITION: ${{ matrix.condition }}
+          EXPECTED: ${{ matrix.expected }}
+        run: |
+          if test "$CONDITION" = original; then
+            python3 -B experiments/s955-doll/browser_smoke.py
+          else
+            python3 -B experiments/s974-sleeve/browser_check.py "$CONDITION" "$EXPECTED"
+          fi
