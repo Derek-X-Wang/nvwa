@@ -303,3 +303,47 @@ once plus the same-scale side overlay. Stop on cross-host numerical mismatch;
 the prior job did not retain per-frame hashes that could prove cross-host
 identity. No local run has occurred. The sportsuit and shoulder/full-motion
 failures remain and this still has no garment-fit or visual-owner acceptance.
+
+## Separate strict native entry (source-only on the owner's Mac)
+
+The granted private presentation preflight was blocked by concurrent CPU work;
+the previously reported Mac `NOT-RUN` remains. The original Linux visual
+workflow, `73eb2c73e48ebd5f4048d91c9ddcce84a602d7d3` source, all 46 accepted
+receipt lines, numeric and display functions, physics pins, thresholds and
+browser acceptance checks are immutable inputs to `native-entry.cjs`.
+
+The new entry has explicit `--linux-hosted`, `--mac-hosted`, and
+`--mac-private` modes. It verifies real clean checkout roots and exact Git
+heads, and binds the physical replay's reported identity to the actual
+frozen visual source rather than the wrapper job's commit. The private mode
+requires native Darwin arm64, a separately granted slot and the reviewed
+native-entry SHA; it refuses CI environment identity. The source and existing
+long/proof/cloth/audit pins stay untouched. Only the host assertions, browser
+path/temporary files and cleanup/timing instrumentation are adapted at exact
+one-occurrence source seams. Native Chrome follows the prior S1008 Metal and
+mock-keychain approach, with no replacement numerical reference or warm-up.
+
+The original final 46-line comparison remains. The extra read-only observer
+compares each accepted receipt in order to stop immediately at the earliest
+native difference, and the four new exact identity gates pin the hosted
+Float64 capture, Float32 displayed coordinates, body indices and cloth indices
+from run 52026530775. All original display audits and browser checks must
+also pass. There is no tolerance or fallback to a native reference. A
+private output file is opened exclusively with no-follow and 0600 mode only
+after all checks, in a real owner-only 0700 directory outside every checkout
+with no symlink, alias, overwrite or pre-existing output. Its bytes are read
+back and hashed. The input and entry checkouts are checked again after replay.
+Native Chrome uses a task-owned temporary profile and offline CDP session;
+process-group identities are checked before cleanup and cold Chrome startup
+and navigation-to-ready times are measured separately. Hosted modes delete
+their ephemeral pages and retain numerical text only.
+
+One separate branch-only workflow runs the guard refusal cases and exact
+hosted Linux entry on the standard Ubuntu runner, and one native arm64
+rehearsal on the standard `macos-15` runner if the repository remains public.
+There is no install, cache, artifact, upload, credentials or release action.
+Any numerical discrepancy on native ends that lane with no baseline or retry.
+No owner's Mac execution, page output or further viewing slot is granted by
+this source candidate. A later private build requires clean exact inputs,
+an explicit new idle/conflict-free slot and the reviewed entry SHA. The
+historical garment, quiet and presentation-preflight failures remain.
