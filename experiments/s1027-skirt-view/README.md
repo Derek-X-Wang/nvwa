@@ -68,15 +68,42 @@ folder outside every checkout, read back and hashed. The entry does not open or
 draw it. Matching bytes are the bytes Chrome was checked on, but only on hosted
 Linux with software rendering: Mac graphics output has not been checked.
 
-Shortest later run, only with a granted slot on an idle Mac. `REVIEWED` is the
-entry commit approved for that slot, already checked out clean here:
+### Rehearsal receipt
+
+Entry `62f52e2424680ad66b923791cdee13a3361b391f`, run
+[52033812964](https://github.com/Derek-X-Wang/nvwa/actions/runs/52033812964):
+
+| Host | Node | 28 receipts, 102 pairs, all hashes | Complete page |
+| --- | --- | --- | --- |
+| Ubuntu x64 | 22.23.5 | identical | `9224f8c7...a98393` |
+| macOS 15 arm64, one run | 22.24.0 | identical | `9224f8c7...a98393` |
+
+Fifteen guard refusals passed on each host. No page was kept, opened or drawn.
+
+- The first attempt, run
+  [52033240577](https://github.com/Derek-X-Wang/nvwa/actions/runs/52033240577)
+  at `590dc5f`, failed on Linux before any calculation: the workflow checkout
+  lacked files that `pins.sh` copies. Only that checkout step changed. The Mac
+  job had been skipped, so the arm64 preflight ran once.
+- That push also re-ran the earlier page check through its broad file filter
+  (run 52033240496). It matched again.
+- The page's Details say this skirt "has not been computed or drawn on any Mac".
+  The computed half is now out of date: a hosted Mac computed it. The words stay
+  so that the page remains the exact bytes checked. No Mac has drawn it.
+
+### Shortest later run
+
+Only with a granted slot on an idle Mac. The owner's Mac was seen with Node
+24.22.2, macOS 27 and Python 3.9.6. None of these was rehearsed, so a match there
+is unproven; a mismatch stops with no page. `REVIEWED` is the approved
+entry commit, already checked out clean here:
 
 ```sh
-base=$(experiments/s1027-skirt-view/pins.sh "$PWD" /private/tmp/nvwa-skirt-pins)
-mkdir -m 700 "$HOME/nvwa-skirt-view"
+base=$(experiments/s1027-skirt-view/pins.sh "$PWD" /private/tmp/nvwa-skirt-pins) &&
+mkdir -m 700 "$HOME/nvwa-skirt-view" &&
 NVWA_SKIRT_SLOT=granted NVWA_SKIRT_ENTRY_SHA=REVIEWED \
-  node experiments/s1027-skirt-view/local.cjs --mac-private "$base" "$HOME/nvwa-skirt-view"
+  node experiments/s1027-skirt-view/local.cjs --mac-private "$base" "$HOME/nvwa-skirt-view" &&
 open -a "Google Chrome" "$HOME/nvwa-skirt-view/v15-reference-skirt.html"
 ```
 
-Open the page only after `LOCAL_RESULT` says `exact page rebuilt`.
+The page opens only if every check passed.
