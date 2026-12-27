@@ -1,0 +1,28 @@
+SETUP {"minSettle":240,"maxSettle":1440,"growth":360,"hold":240,"sample":12,"window":60,"near":0.012,"stretch":1.35,"meanSpeed":0.16,"maxDrift":0.01,"centerDrift":0.05,"responseMax":0.012,"responseRms":0.002,"responseOut":0.009,"solver":"49cb68572cadce25e15f17f3c31306a0f33c85d4","broadphaseLoader":"3135512","heldPoints":36,"freePoints":684,"support":"waist ring only; follows the V15 target rows during growth","rest":"raw default skirt, fixed"}
+DRESSED_EXACT {"state":"default","heights":39,"legsAndHips":[6840,6840],"armsAndHands":[156,0],"pass":true}
+DRESSED_EXACT {"state":"fuller mapped","heights":39,"legsAndHips":[6840,6840],"armsAndHands":[156,0],"pass":true}
+BROADPHASE_CONTROL {"steps":3,"movingBody":true,"bitIdentical":true,"bodyContacts":73}
+SETTLE_WINDOW {"endTick":60,"maxMm":18.537,"centerMm":4.971,"meanSpeed":0.17704,"row":9,"stable":false,"contacts":6325,"streak":0}
+SETTLE_WINDOW {"endTick":120,"maxMm":13.722,"centerMm":1.111,"meanSpeed":0.03584,"row":15,"stable":false,"contacts":8036,"streak":0}
+SETTLE_WINDOW {"endTick":180,"maxMm":13.022,"centerMm":0.204,"meanSpeed":0.01158,"row":19,"stable":false,"contacts":7631,"streak":0}
+SETTLE_WINDOW {"endTick":240,"maxMm":6.414,"centerMm":0.102,"meanSpeed":0.00815,"row":19,"stable":false,"contacts":7796,"streak":0}
+SETTLE_WINDOW {"endTick":300,"maxMm":4.169,"centerMm":0.02,"meanSpeed":0.00578,"row":19,"stable":false,"contacts":7651,"streak":0}
+SETTLE_WINDOW {"endTick":360,"maxMm":3.264,"centerMm":0.01,"meanSpeed":0.00313,"row":19,"stable":false,"contacts":7741,"streak":0}
+SETTLE_WINDOW {"endTick":420,"maxMm":3.127,"centerMm":0.028,"meanSpeed":0.00183,"row":18,"stable":false,"contacts":7799,"streak":0}
+SETTLE_WINDOW {"endTick":480,"maxMm":3.064,"centerMm":0.028,"meanSpeed":0.0018,"row":19,"stable":false,"contacts":7846,"streak":0}
+SETTLE_WINDOW {"endTick":540,"maxMm":4.869,"centerMm":0.038,"meanSpeed":0.00162,"row":19,"stable":false,"contacts":7975,"streak":0}
+SETTLE_WINDOW {"endTick":600,"maxMm":2.084,"centerMm":0.018,"meanSpeed":0.00157,"row":19,"stable":true,"contacts":8003,"streak":1}
+SETTLE_WINDOW {"endTick":660,"maxMm":1.199,"centerMm":0.019,"meanSpeed":0.00131,"row":13,"stable":true,"contacts":8068,"streak":2}
+PHASE {"phase":"settle","steps":660,"contacts":84871,"stretch":1.03157,"samples":57,"minGapMm":2.25,"maxFacesInSkin":10,"crossings":0,"self":0,"insideChecks":2,"inside":0}
+FIRST_STEP_AUDIT {"phase":"settle","tick":1,"u":0,"crossings":0,"firstCrossing":null,"self":0,"gapMm":2.25,"facesInSkin":1,"skinRows":{"1":1},"inside":0}
+SETTLED {"tick":660,"seconds":5.5,"quiet":true,"state":"46b65f3fe843c918de732d5d96413eb7ed52fb5919887fc62e157533fe4681ed","contactRows":[23878,21013,17072,17600,161,2467,1009,0,0,0,0,0,0,0,1671,0,0,0,0,0],"elapsed":33.4}
+RESPONSE {"tick":360,"maxMm":15.221,"rmsMm":5.869,"forwardMm":11.182,"maxMmByRow":[0,13.1,15,15.2,13.7,11.7,10.3,9.1,8.2,8.5,8.7,8.6,8.7,8.9,9,9.3,9.4,9.7,9.7,9.7]}
+RESPONSE {"tick":600,"maxMm":15.211,"rmsMm":6.013,"forwardMm":11.187,"maxMmByRow":[0,13.1,15,15.2,13.7,11.7,10.2,9,8.3,8.6,8.8,8.8,8.9,9.1,9.3,9.6,9.8,10.1,10.3,10.4]}
+PHASE {"phase":"settle","steps":660,"contacts":84871,"stretch":1.03157,"samples":57,"minGapMm":2.25,"maxFacesInSkin":10,"crossings":0,"self":0,"insideChecks":2,"inside":0}
+PHASE {"phase":"moving","steps":600,"contacts":109220,"stretch":1.15947,"samples":50,"minGapMm":2.25,"maxFacesInSkin":8,"crossings":0,"self":0,"insideChecks":2,"inside":0}
+PHASE {"phase":"static","steps":600,"contacts":81626,"stretch":1.02909,"samples":50,"minGapMm":2.25,"maxFacesInSkin":8,"crossings":0,"self":0,"insideChecks":2,"inside":0}
+HOLD {"arm":"moving","windows":[{"endTick":420,"maxMm":1.381,"centerMm":0.131,"meanSpeed":0.00179,"row":19,"stable":true},{"endTick":480,"maxMm":0.494,"centerMm":0.055,"meanSpeed":0.00068,"row":19,"stable":true},{"endTick":540,"maxMm":0.283,"centerMm":0.025,"meanSpeed":0.0003,"row":19,"stable":true},{"endTick":600,"maxMm":0.189,"centerMm":0.011,"meanSpeed":0.00013,"row":19,"stable":true}],"growthContacts":61560,"contactRows":[28778,35122,12604,16845,3250,2661,2084,0,0,0,0,0,0,0,7876,0,0,0,0,0],"state":"b87ad626ff82b70af40b0b8c78a9ed695103eb486d224b849a3e1c4368966d42"}
+HOLD {"arm":"static","windows":[{"endTick":420,"maxMm":0.118,"centerMm":0.001,"meanSpeed":0.00041,"row":1,"stable":true},{"endTick":480,"maxMm":0.092,"centerMm":0.001,"meanSpeed":0.00037,"row":1,"stable":true},{"endTick":540,"maxMm":0.157,"centerMm":0.001,"meanSpeed":0.00039,"row":1,"stable":true},{"endTick":600,"maxMm":0.143,"centerMm":0.001,"meanSpeed":0.00038,"row":1,"stable":true}],"growthContacts":48932,"contactRows":[21724,19669,15991,18988,0,2269,725,0,0,0,0,0,0,0,2260,0,0,0,0,0],"state":"a076516c0af848ae50dc62fa94eccef33c602511d63331ba384b6922903c9f8b"}
+DRESSED_EXACT {"state":"moving end","heights":39,"legsAndHips":[6840,6840],"armsAndHands":[156,0],"pass":true}
+DRESSED_EXACT {"state":"static end","heights":39,"legsAndHips":[6848,6848],"armsAndHands":[156,0],"pass":true}
+RESULT {"status":"early diagnostic pass","fitClaim":"none","visual":"not run","seconds":96.7}
