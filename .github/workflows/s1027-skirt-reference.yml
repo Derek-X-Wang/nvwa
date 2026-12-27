@@ -54,5 +54,11 @@ jobs:
           path: cloth
           persist-credentials: false
           sparse-checkout: experiments/s939-cloth-touch
-      - name: Check the unchanged reference skirt
-        run: node source/experiments/s1027-skirt-reference/reference.cjs "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3135512129589155e1fc211eb7ecec4f1529292c
+          path: long
+          persist-credentials: false
+          sparse-checkout: experiments/101-s1008-long-swatch
+      - name: Run the one preregistered skirt trial
+        run: node source/experiments/s1027-skirt-reference/drape.cjs "$GITHUB_WORKSPACE"

@@ -34,3 +34,56 @@ The gate clears only if all of these hold:
 A raw-skirt crossing with the grown body is a reported result, not a gate: it
 says a motionless skirt would be overlapped, not that a moving one must fail.
 If the gate clears, one dynamic trial is written down separately before it runs.
+
+## Stage 1 receipt
+
+Source `ed4f754db6bd3ecbd4a3ebd5e588bb3a3d0c8afd`, run
+[52031349149](https://github.com/Derek-X-Wang/nvwa/actions/runs/52031349149), 46 s.
+**Printed result: BLOCKED**, on the "dressed" rule only. Everything else cleared.
+
+| Check | Mapped skirt | Raw skirt held still |
+| --- | --- | --- |
+| Crossings over 11 weights | 0 | first at 0.2 (26 pairs), 329 at 1 |
+| Height of first / full crossing | none | 53.8-58.1% / 50.6-60.1% |
+| Points inside at 0 / 0.5 / 1 | 0 / 0 / 0 | 0 / 37 / 60 |
+| Self crossings | 0 | 0 |
+| Smallest triangle gap | 0.989 mm | 0 |
+
+- At rest the true triangle gap is **1.028 mm**, not 2.18 mm: the earlier number
+  measured skirt points only. 27 faces in the top two bands start inside the
+  2.25 mm contact skin. None penetrates.
+- First unedited solver step: 31 contact corrections, 15 points pushed, one of
+  them inward, largest summed push 4.271 mm in the first free ring. No flipped
+  face or crossing, stretch 1.0316, gap 2.25 mm afterwards.
+- The existing targets move the waist ring 2.99-13.41 mm (83.36 to 87.86 cm).
+
+The dressed rule failed because the check was wrong for this shape. It compared
+the body with each ring as if flat, allowing 1%, but the rings tilt by up to
+51 mm (74.7% and 86.3% of section points counted inside). The replacement cuts
+the skirt surface itself at 39 heights between the two openings and allows no
+exception: every hip and leg point inside, every arm and hand point outside.
+
+## Stage 2: one dynamic trial, frozen before its run
+
+- **Start:** raw default skirt around the default body. Rest lengths are its own
+  edge lengths, set once and never changed. Same pinned cotton step, unit point
+  mass, edge rule and two-apart bend rule as the accepted long swatch, passed in
+  as data. The mass is per point, not per area, and the material is not calibrated.
+- **Support:** the 36 waist-ring points are held; no other point is. A motionless
+  ring would be overlapped from weight 0.2, so during growth the ring follows the
+  existing V15 target rows at the body's weight. Part of any response is
+  therefore the waistband being carried, not contact alone.
+- **Settle:** unchanged body until two consecutive half-second windows, ending
+  after 2 s, each stay within 2.50 mm maximum drift with contact present.
+  Limit 12 s, otherwise fail.
+- **Fork:** the live state is copied exactly. One copy gets the frozen 3 s growth
+  and a 2 s hold; the other keeps the unchanged body for the same 5 s.
+- **Checks:** crossings and self crossings every 0.1 s, inside points at phase
+  ends, stretch at most 1.35 every step, body and support exact every step, both
+  final half-second windows quiet in both copies, exact dressed check at both
+  ends, and the earlier swatch response minimums.
+- **Speed only:** a tighter pair filter must reproduce the unedited solver bit for
+  bit on this mesh over three moving-body steps before the trial starts.
+
+The first failure ends the study. No retry, second candidate, tuning or view.
+A pass is early numerical evidence, not a fit, a garment or a physical approval.
