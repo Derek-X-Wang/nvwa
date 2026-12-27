@@ -87,3 +87,39 @@ exception: every hip and leg point inside, every arm and hand point outside.
 
 The first failure ends the study. No retry, second candidate, tuning or view.
 A pass is early numerical evidence, not a fit, a garment or a physical approval.
+
+## Stage 2 receipt: early diagnostic pass
+
+Source `0611e39cd5aa01df1e9a2dc9f96f7f6ceddb1891`, run
+[52031699068](https://github.com/Derek-X-Wang/nvwa/actions/runs/52031699068),
+97 s of computation on Ubuntu, first and only run of this trial, no artifact.
+
+The exact dressed check passed before and after: at 39 heights every hip and leg
+point was inside the skirt and all 156 arm and hand points outside. The faster
+pair filter was bit-identical to the unedited solver over its three steps.
+
+| | Settle | Growing body | Unchanged body |
+| --- | ---: | ---: | ---: |
+| Steps (120 per second) | 660 (5.5 s) | 600 | 600 |
+| Sampled states: body / self crossings | 57: 0 / 0 | 50: 0 / 0 | 50: 0 / 0 |
+| Points inside at 2 checks each | 0 | 0 | 0 |
+| Smallest sampled gap | 2.25 mm | 2.25 mm | 2.25 mm |
+| Largest stretch | 1.0316 | 1.1595 | 1.0291 |
+| Body contact corrections | 84,871 | 109,220 | 81,626 |
+| Last two half-second drifts | 2.084, 1.199 mm | 0.283, 0.189 mm | 0.157, 0.143 mm |
+
+Settling was not smooth: half-second drifts were 18.54, 13.72, 13.02, 6.41,
+4.17, 3.26, 3.13, 3.06, 4.87, 2.08 and 1.20 mm. The late 4.87 mm rise was at the
+hem. The rule needed only the last two, so quiet has a small margin at 5.0 s.
+
+Growing versus unchanged, same material points without the held ring: maximum
+15.21 mm, RMS 6.01 mm, forward 11.19 mm after the hold. The largest change is
+three rings below the waist; the hem changes by up to 10.4 mm. Contact during
+growth was 61,560 corrections against 48,932 for the unchanged body.
+
+**What this does not show.** The waist ring was moved 2.99-13.41 mm by the
+existing targets, so contact and waistband motion are not separated. Checks are
+samples 0.1 s apart, not continuous. One rest pose, one preset, one run, not
+independently repeated. The skirt started from a hand-made dressed shape and was
+not put on. Waistband hold, material, look and fit are untested; nobody has
+viewed it. The sportsuit and all earlier failures are unchanged.
