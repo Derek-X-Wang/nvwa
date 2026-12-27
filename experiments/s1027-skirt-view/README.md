@@ -49,6 +49,29 @@ first and only run, 131 s. No artifact, export, upload or saved page.
 Nobody has looked at the page. Pixel checks prove it draws the computed states,
 not that the skirt looks good. Hosted Linux with software rendering only.
 
+## Correction after the independent visual audit
+
+**The runs above did not do what this file promised.** The inside check was
+promised at 0, 3 and 5 s, but the code ran it at frames 0, 36 and 50: 0, 3.6 and
+5 s. The end of growth, frame 30 at 3 s, was never given a full inside check on
+displayed coordinates. This applies to runs 52032463417, 52033240496 and
+52033812964. Their receipts stay as printed; "0 points inside in 6 checks" there
+means 0, 3.6 and 5 s. The crossing, self-crossing, gap and stretch checks covered
+all 51 states and are not affected.
+
+The code now checks frames 0, 30 and 50 for both bodies, refuses any other set
+and prints the frame numbers. Physics, states and other limits are unchanged.
+
+The page also said the waistband points move "outward". Only distance was
+measured, not direction, so it now says waistband point movement of 3.0-13.4 mm.
+This changes the complete page SHA-256; the displayed coordinates must not change.
+
+**Which limits this skirt passed.** Its own preregistered ones, listed in the
+[trial README](../s1027-skirt-reference/README.md): response of at least 3.0 mm
+maximum, 0.5 mm RMS and 2.25 mm forward. It would not meet the older S1008 wall
+swatch limits: 25 mm maximum (here 15.21 mm) and 12.5 mm mean forward hem (here
+even the largest forward change is 11.19 mm).
+
 ## Local Mac entry: written, rehearsed on hosted runners only
 
 `local.cjs` rebuilds the same page with an explicit mode. It never pretends to be

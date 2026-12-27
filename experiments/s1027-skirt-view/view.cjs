@@ -25,7 +25,7 @@ const base = path.resolve(process.argv[2]), root = path.resolve(__dirname, '../.
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], {encoding: 'utf8'}).trim();
 const log = (label, value) => console.log(label, JSON.stringify(value));
 const sha = a => createHash('sha256').update(Buffer.from(a.buffer, a.byteOffset, a.byteLength)).digest('hex');
-const num = (x, d = 3) => Number(x.toFixed(d)), SAMPLES = [0, 12, 24, 36, 50], W = 600, H = 660;
+const num = (x, d = 3) => Number(x.toFixed(d)), SAMPLES = [0, 12, 24, 36, 50], INSIDE = [0, 30, 50], W = 600, H = 660;
 for (const [f, blob] of Object.entries(BLOBS)) assert.equal(git(root, 'rev-parse', `HEAD:experiments/s1027-skirt-reference/${f}`), blob, f);
 assert.equal(git(path.join(base, 'player'), 'rev-parse', 'HEAD'), PLAYER);
 assert.equal(git(path.join(base, 'long'), 'rev-parse', 'HEAD'), LONG);
@@ -75,7 +75,7 @@ async function replay() {
 
 async function displayAudit() {
   const {faces, bodyFaces, edges, totals, rows, rowOf} = context, rowsOut = [], jobs = [];
-  frames.forEach((f, frame) => {for (const arm of ['moving', 'still']) jobs.push({frame, arm, cloth: f[arm], body: arm === 'moving' ? f.body : f.stillBody, mark: [0, 36, 50].includes(frame)});});
+  frames.forEach((f, frame) => {for (const arm of ['moving', 'still']) jobs.push({frame, arm, cloth: f[arm], body: arm === 'moving' ? f.body : f.stillBody, mark: INSIDE.includes(frame)});});
   const pending = jobs.slice();
   await Promise.all(Array.from({length: 4}, () => new Promise((ok, no) => {
     const w = new Worker(__filename, {argv: [process.argv[2]], workerData: {faces, bodyFaces}});
@@ -83,6 +83,9 @@ async function displayAudit() {
     w.on('error', no); w.on('message', r => {rowsOut.push(r); next();}); next();
   })));
   assert.equal(rowsOut.length, 102);
+  // Start, end of the 360 growth steps, end of hold: 0, 3 and 5 s, both bodies.
+  const insideFrames = rowsOut.filter(r => r.inside !== null).map(r => r.frame).sort((a, b) => a - b);
+  assert.deepEqual(insideFrames, [0, 0, 360 / 12, 360 / 12, 50, 50]);
   for (const r of rowsOut) assert.ok(!r.crossings && !r.self && !r.inside, 'display geometry ' + JSON.stringify(r));
   const at = (a, v) => [a[3 * v], a[3 * v + 1], a[3 * v + 2]], gap = (a, b, v) => 1000 / SCALE * Math.hypot(...at(a, v).map((x, k) => x - b[3 * v + k]));
   let stretch = {moving: 0, still: 0};
@@ -91,7 +94,7 @@ async function displayAudit() {
   const end = frames[50], ring = rows[0].map(v => gap(end.moving, frames[0].moving, v)), free = rowOf.map((r, v) => ({r, v, mm: gap(end.moving, end.still, v)})).filter(x => x.r > 0).sort((a, b) => b.mm - a.mm);
   assert.ok(frames.every(f => rows[0].every(v => gap(f.still, frames[0].still, v) === 0)), 'still waist support moved');
   assert.ok(Math.abs(free[0].mm - 15.211) < .001 && Math.abs(Math.max(...ring) - 13.41) < .01);
-  log('DISPLAY_GEOMETRY', {pairs: 102, crossings: 0, self: 0, insidePairs: rowsOut.filter(r => r.inside !== null).length, inside: 0, minGapMm: num(1000 * Math.min(...rowsOut.map(r => r.gap)) / SCALE),
+  log('DISPLAY_GEOMETRY', {pairs: 102, crossings: 0, self: 0, insidePairs: insideFrames.length, insideFrames: [...new Set(insideFrames)], inside: 0, minGapMm: num(1000 * Math.min(...rowsOut.map(r => r.gap)) / SCALE),
     waistSupportMoveMm: [num(Math.min(...ring), 2), num(Math.max(...ring), 2)], peak: {mm: num(free[0].mm, 2), ringsBelowWaist: free[0].r}, stretch: Object.values(stretch).map(x => num(x, 5))});
 }
 

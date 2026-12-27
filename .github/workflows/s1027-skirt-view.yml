@@ -4,7 +4,8 @@ on:
     branches: [brain/nvwa-s1027-garment-preflight]
     paths:
       - '.github/workflows/s1027-skirt-view.yml'
-      - 'experiments/s1027-skirt-view/*.cjs'
+      - 'experiments/s1027-skirt-view/view.cjs'
+      - 'experiments/s1027-skirt-view/page.cjs'
       - 'experiments/s1027-skirt-view/accepted.txt'
 permissions:
   contents: read

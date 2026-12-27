@@ -7,7 +7,7 @@ module.exports = [
   ['<h1>V15 fixed-pose · long swatch</h1>', '<h1>V15 fixed pose · rough reference skirt</h1>'],
   ['<p>Diagnostic rectangle, fixed top row, free sides and hem. V15 waist +6.47%, bust +4.24%, hip +2.58%. The hold comparison is a maximum swatch displacement of 8.77 mm.</p>',
     `<p>A rough cloth test, not a finished garment or a fit. The left body grows (waist +6.47%, bust +4.24%, hip +2.58%); the right body does not.</p>
-<p><b>Pink dots are the 36 waistband points, and they are placed, not simulated.</b> On the left they are moved 3.0–13.4 mm outward with the body. The largest skirt difference between the two sides, 15.21 mm, is three rings below them. Some of it comes from the waistband being moved, not from the body pushing the cloth.</p>`],
+<p><b>Pink dots are the 36 waistband points, and they are placed, not simulated.</b> On the left, waistband point movement is 3.0–13.4 mm in total distance, following the body change. The largest skirt difference between the two sides, 15.21 mm, is three rings below them. Some of it comes from the waistband being moved, not from the body pushing the cloth.</p>`],
   ['<span>Moving V15 mesh</span><span>Still V15 mesh</span>', '<span>Growing body</span><span>Unchanged body</span>'],
   ['aria-label="Matched camera views of the moving mesh and still mesh with the long swatch"', 'aria-label="Same camera on the skirt with the growing body, left, and the unchanged body, right"'],
   ['</i>Still swatch</span>', '</i>Skirt, unchanged body</span>'],
