@@ -347,3 +347,52 @@ No owner's Mac execution, page output or further viewing slot is granted by
 this source candidate. A later private build requires clean exact inputs,
 an explicit new idle/conflict-free slot and the reviewed entry SHA. The
 historical garment, quiet and presentation-preflight failures remain.
+
+## Strict native entry receipt (hosted only)
+
+Entry source `fc2ccb0e40a506eb33dc9574d2703660e6430366`, hosted workflow
+[52028925536](https://github.com/Derek-X-Wang/nvwa/actions/runs/52028925536),
+both jobs successful. The original visual source remained
+`73eb2c73e48ebd5f4048d91c9ddcce84a602d7d3` and its Linux workflow was not
+changed. Linux passed 14 expected guard refusals including wrong hash, wrong
+platform/mode/slot, aliased or overlapping checkout, insecure output and
+existing output; the small exclusive 0600 test passed. The deliberately
+wrong synthetic hash refusal is the only `FIRST_DIVERGENCE` log in the run.
+
+| Standard hosted lane | Linux x64 | macOS-15 arm64 |
+| --- | --- | --- |
+| Job id | 160870395910 | 160870396182 |
+| Node / V8 | 22.23.5 / 12.4.254.21-node.57 | 22.24.0 / 12.4.254.21-node.57 |
+| Entry wall time | 185.00 s | 210.18 s |
+| Exact accepted receipts | 46 | 46 |
+| Exact pinned hashes | 4/4 | 4/4 |
+| Display pairs, crossings / self / inside | 102, 0 / 0 / 0 | 102, 0 / 0 / 0 |
+| Actual position buffers | 204 | 204 |
+| Five-second playback | 5.0143 s | 5.1441 s |
+| External requests / page errors | 0 / 0 | 0 / 0 |
+| Private file | none | none |
+
+Both lanes matched the four hashes from run 52026530775 exactly, including
+the new Float64 replay capture, displayed Float32 payload, body index and
+cloth index hashes. All old physical and display decisions passed unchanged.
+The native browser reported cold process startup 4.9384 s and navigation to
+ready 2.1660 s, separately. It passed original pixel checks (initial paired
+45°/side differences 13/44 pixels, within the existing 396-pixel gate;
+initial body/cloth outline masks equal). Held side body/cloth-mask changes
+were 1,417/775 pixels compared with Linux 1,418/791 pixels. Both shared the
+same 379.377 px/metre scale and subtle maximum physical response of 8.77 mm.
+The native Chrome group cleanup passed. Actual pixels differ slightly by
+renderer despite exact mesh inputs. No team member judged a visible page.
+
+No alternate native baseline, relaxed threshold, repeat native run,
+artifact, exported page or local build was created. The separately approved
+future private slot must use a clean checkout of the exact reviewed entry
+and the five canonical source/pin roots, an existing real 0700 owner-only
+output directory outside all checkouts, and an explicit `--mac-private` mode
+with `NVWA_V15_PRESENTATION_SLOT=granted` and
+`NVWA_V15_ENTRY_SHA=fc2ccb0e40a506eb33dc9574d2703660e6430366` supplied only
+after a fresh idle/no-conflict authorization. The entry must reproduce all
+46 receipts and all four hashes and pass its original display and isolated
+Chrome checks before the exclusive 0600 page is published. The actual owner's
+Mac remains NOT-RUN; hosted arm64 success does not guarantee its OS/Node/V8 or
+raster results. This is a swatch diagnostic with no garment or fit claim.
