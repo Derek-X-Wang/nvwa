@@ -11,16 +11,16 @@ const {createHash} = require('node:crypto');
 const {execFileSync, spawnSync} = require('node:child_process');
 const {isMainThread} = require('node:worker_threads');
 
-const PINS = {source: 'f77ece55f900e28506b150738fcd56ea666f1304', geometry: 'c5b34abee73f15d262b835686c26ee80575093ab', first: 'dfb8a0da6b18b361a27fe0b9a46cc5e1d57422b7',
+const PINS = {source: '24b196d27a4fad5c703a77a2b353511dd1274fc1', geometry: 'c5b34abee73f15d262b835686c26ee80575093ab', first: 'dfb8a0da6b18b361a27fe0b9a46cc5e1d57422b7',
   proof: 'b577886d149ed8c20d54553e659b51af5bf28df8', audit: '6ea5ba96c9600b7af8ddc610040915a1d09c6411', cloth: '49cb68572cadce25e15f17f3c31306a0f33c85d4',
   long: '3135512129589155e1fc211eb7ecec4f1529292c', player: '73eb2c73e48ebd5f4048d91c9ddcce84a602d7d3', launcher: 'fc2ccb0e40a506eb33dc9574d2703660e6430366'};
-const PAGE = '9224f8c79d5ee0bf4e9c6d2f0468f84b58ab799c3ff5774a4e8d08b88ea98393', OUTPUT = 'v15-reference-skirt.html';
-// Printed by run 52032463417 after its 28 trial receipts matched.
+const PAGE = 'd1d6832c971749e9f616fcfe93d736a2249bf8397d7287bff7c84d8b7ae33a13', OUTPUT = 'v15-reference-skirt.html';
+// Printed by run 52034659340 after its 28 trial receipts matched.
 const HOSTED = {
   PHYSICS_REPLAY: {trial: '0611e39cd5aa01df1e9a2dc9f96f7f6ceddb1891', run: 52031699068, receipts: 28, identical: true, frames: 51, statesF64: 'b94c3d47a21de733294d355e5d59ae1b526c0548b48e3ca99b8728584ca2ba9c', maxRoundingMm: 0.00002980134483632213},
-  DISPLAY_GEOMETRY: {pairs: 102, crossings: 0, self: 0, insidePairs: 6, inside: 0, minGapMm: 2.25, waistSupportMoveMm: [2.99, 13.41], peak: {mm: 15.21, ringsBelowWaist: 3}, stretch: [1.15947, 1.02909]},
+  DISPLAY_GEOMETRY: {pairs: 102, crossings: 0, self: 0, insidePairs: 6, insideFrames: [0, 30, 50], inside: 0, minGapMm: 2.25, waistSupportMoveMm: [2.99, 13.41], peak: {mm: 15.21, ringsBelowWaist: 3}, stretch: [1.15947, 1.02909]},
   DISPLAY_PACK: {dataHash: 'c75a32fa091fffeb75d9abcd931640caf2f7dad9aaab840ace8320d2f4936161', bodyIndexHash: '389ebfacdbd0cb563555d37e099f3f04f2d0ee5a35227fb063ba0d0235095ac2',
-    clothIndexHash: 'd7600ae785e1afb49fdba941ddba74cb79dd7a136dbfb88bfdb0e122d7aecbe1', pageSha256: PAGE, bytes: 12539775},
+    clothIndexHash: 'd7600ae785e1afb49fdba941ddba74cb79dd7a136dbfb88bfdb0e122d7aecbe1', pageSha256: PAGE, bytes: 12539812},
 };
 const own = path.resolve(__dirname, '../..'), sha = v => createHash('sha256').update(v).digest('hex');
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], {encoding: 'utf8'}).trim();

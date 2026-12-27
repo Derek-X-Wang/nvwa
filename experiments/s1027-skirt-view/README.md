@@ -66,6 +66,21 @@ The page also said the waistband points move "outward". Only distance was
 measured, not direction, so it now says waistband point movement of 3.0-13.4 mm.
 This changes the complete page SHA-256; the displayed coordinates must not change.
 
+### Corrected receipt
+
+Source `24b196d27a4fad5c703a77a2b353511dd1274fc1`, run
+[52034659340](https://github.com/Derek-X-Wang/nvwa/actions/runs/52034659340), one
+Linux run, first attempt, 109 s.
+
+- Inside check at frames 0, 30 and 50 for both bodies: **0 points inside**.
+- 28 trial receipts, the 51 Float64 states, all 102 display checks, displayed
+  coordinates and face indices: identical to before.
+- Chrome drew all 51 states: 204 exact buffer readbacks, 0 pixel mismatches over
+  20 sets, no other request, no page error.
+- Corrected page: 12,539,812 bytes, SHA-256
+  `d1d6832c971749e9f616fcfe93d736a2249bf8397d7287bff7c84d8b7ae33a13`. It replaces
+  `9224f8c7...a98393`, which must not be delivered.
+
 **Which limits this skirt passed.** Its own preregistered ones, listed in the
 [trial README](../s1027-skirt-reference/README.md): response of at least 3.0 mm
 maximum, 0.5 mm RMS and 2.25 mm forward. It would not meet the older S1008 wall
@@ -74,17 +89,24 @@ even the largest forward change is 11.19 mm).
 
 ## Local Mac entry: written, rehearsed on hosted runners only
 
+**Impact of the correction.** The rehearsals below are exact for the earlier page
+at `62f52e2`, including its 0, 3.6 and 5 s inside check. The entry now names the
+corrected source, page hash and size, and expects the inside frame numbers;
+nothing else in it changed. This updated entry has not been run on any host. The
+hosted arm64 Mac matched the same states and displayed coordinates, but has not
+run the frame 30 inside check or built the corrected page. The local run does
+both and stops with no page on any difference.
+
 `local.cjs` rebuilds the same page with an explicit mode. It never pretends to be
-CI, sets no Mac baseline and allows no tolerance. It loads the exact `f77ece5`
+CI, sets no Mac baseline and allows no tolerance. It loads the exact `24b196d`
 view and changes only the host identity lines and the audit worker entry. The
 host, checkout and private-file guards are the V15 launcher's own (`fc2ccb0`).
 
 Before any file exists, all of these must match the hosted run: 28 trial
 receipts, including the settled, growing-end and unchanged-end state hashes; the
 hash of all 51 states; the 102 displayed pairs; the displayed-coordinate and
-both face-index hashes; and the complete page SHA-256 `9224f8c7...a98393`. The
-page wording is unchanged, so that hash still applies. The first difference
-stops with no page and no retry.
+both face-index hashes; and the complete page SHA-256 `d1d6832c...e33a13`. The
+first difference stops with no page and no retry.
 
 The page is then written once as a new 0600 file in a real, owner-only 0700
 folder outside every checkout, read back and hashed. The entry does not open or
@@ -111,21 +133,23 @@ Fifteen guard refusals passed on each host. No page was kept, opened or drawn.
 - That push also re-ran the earlier page check through its broad file filter
   (run 52033240496). It matched again.
 - The page's Details say this skirt "has not been computed or drawn on any Mac".
-  The computed half is now out of date: a hosted Mac computed it. The words stay
-  so that the page remains the exact bytes checked. No Mac has drawn it.
+  The computed half is now out of date: a hosted Mac computed it. The later
+  correction kept to the audit's request and left this line. No Mac has drawn it.
 
 ### Shortest later run
 
-Only with a granted slot on an idle Mac. The owner's Mac was seen with Node
-24.22.2, macOS 27 and Python 3.9.6. None of these was rehearsed, so a match there
-is unproven; a mismatch stops with no page. `REVIEWED` is the approved
+Only with a granted slot on an idle Mac. The owner's Mac was seen with
+macOS 27, Python 3.9.6, default Node 24.22.2 and an installed Node 22.22.0, which
+is used here as the closest to the rehearsed 22.x. A match there is unproven; a
+mismatch stops with no page. `REVIEWED` is the approved
 entry commit, already checked out clean here:
 
 ```sh
 base=$(experiments/s1027-skirt-view/pins.sh "$PWD" /private/tmp/nvwa-skirt-pins) &&
 mkdir -m 700 "$HOME/nvwa-skirt-view" &&
 NVWA_SKIRT_SLOT=granted NVWA_SKIRT_ENTRY_SHA=REVIEWED \
-  node experiments/s1027-skirt-view/local.cjs --mac-private "$base" "$HOME/nvwa-skirt-view" &&
+  "$HOME/.nvm/versions/node/v22.22.0/bin/node" \
+  experiments/s1027-skirt-view/local.cjs --mac-private "$base" "$HOME/nvwa-skirt-view" &&
 open -a "Google Chrome" "$HOME/nvwa-skirt-view/v15-reference-skirt.html"
 ```
 

@@ -14,7 +14,7 @@ pin() {
   test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
   test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
 }
-pin source f77ece55f900e28506b150738fcd56ea666f1304 experiments/s1027-skirt-reference experiments/s1027-skirt-view
+pin source 24b196d27a4fad5c703a77a2b353511dd1274fc1 experiments/s1027-skirt-reference experiments/s1027-skirt-view
 pin geometry c5b34abee73f15d262b835686c26ee80575093ab experiments/s1027-v15-drape experiments/63-b1-accessory-fit assets/characters/mpfb-b1-v15
 pin first dfb8a0da6b18b361a27fe0b9a46cc5e1d57422b7 experiments/s1027-garment-preflight
 pin proof b577886d149ed8c20d54553e659b51af5bf28df8 experiments/97-s1008-wall-cloth
