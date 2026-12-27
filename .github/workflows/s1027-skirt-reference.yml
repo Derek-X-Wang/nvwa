@@ -1,0 +1,58 @@
+name: S1027 reference skirt diagnostic
+on:
+  push:
+    branches: [brain/nvwa-s1027-garment-preflight]
+    paths:
+      - '.github/workflows/s1027-skirt-reference.yml'
+      - 'experiments/s1027-skirt-reference/*.cjs'
+      - 'experiments/s1027-skirt-reference/*.py'
+permissions:
+  contents: read
+jobs:
+  skirt:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.ref == 'refs/heads/brain/nvwa-s1027-garment-preflight' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+          sparse-checkout: experiments/s1027-skirt-reference
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c5b34abee73f15d262b835686c26ee80575093ab
+          path: geometry
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/s1027-v15-drape
+            experiments/63-b1-accessory-fit
+            assets/characters/mpfb-b1-v15
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: dfb8a0da6b18b361a27fe0b9a46cc5e1d57422b7
+          path: first
+          persist-credentials: false
+          sparse-checkout: experiments/s1027-garment-preflight
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b577886d149ed8c20d54553e659b51af5bf28df8
+          path: proof
+          persist-credentials: false
+          sparse-checkout: experiments/97-s1008-wall-cloth
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6ea5ba96c9600b7af8ddc610040915a1d09c6411
+          path: audit
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/s939-cloth-touch
+            experiments/s955-doll
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 49cb68572cadce25e15f17f3c31306a0f33c85d4
+          path: cloth
+          persist-credentials: false
+          sparse-checkout: experiments/s939-cloth-touch
+      - name: Check the unchanged reference skirt
+        run: node source/experiments/s1027-skirt-reference/reference.cjs "$GITHUB_WORKSPACE"
