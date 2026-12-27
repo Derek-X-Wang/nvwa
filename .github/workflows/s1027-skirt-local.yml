@@ -18,8 +18,7 @@ jobs:
         with:
           path: entry
           fetch-depth: 0
-          persist-credentials: false
-          sparse-checkout: experiments/s1027-skirt-view
+          persist-credentials: false # full contents: pins.sh copies from here
       - name: Rebuild the exact checked page and compare
         shell: bash
         run: |
