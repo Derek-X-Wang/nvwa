@@ -81,7 +81,8 @@ exception: every hip and leg point inside, every arm and hand point outside.
 - **Checks:** crossings and self crossings every 0.1 s, inside points at phase
   ends, stretch at most 1.35 every step, body and support exact every step, both
   final half-second windows quiet in both copies, exact dressed check at both
-  ends, and the earlier swatch response minimums.
+  ends, and the response minimums of the accepted V15 swatch: 3.0 mm maximum,
+  0.5 mm RMS and 2.25 mm forward.
 - **Speed only:** a tighter pair filter must reproduce the unedited solver bit for
   bit on this mesh over three moving-body steps before the trial starts.
 
@@ -123,3 +124,10 @@ samples 0.1 s apart, not continuous. One rest pose, one preset, one run, not
 independently repeated. The skirt started from a hand-made dressed shape and was
 not put on. Waistband hold, material, look and fit are untested; nobody has
 viewed it. The sportsuit and all earlier failures are unchanged.
+
+**Wording clarified after review; no limit, gate or receipt changed.** The
+independent numeric review passed this trial on its own preregistered limits
+listed in Stage 2. Those are not the older S1008 swatch limits, which this skirt
+would not meet: a 25 mm maximum response (here 15.21 mm) and a 12.5 mm mean
+forward hem response (here even the largest forward change is 11.19 mm). This
+result must not be read as passing the older swatch test.

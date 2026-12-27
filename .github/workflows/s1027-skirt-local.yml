@@ -1,0 +1,33 @@
+name: S1027 reference skirt local entry rehearsal
+on:
+  push:
+    branches: [brain/nvwa-s1027-garment-preflight]
+    paths:
+      - '.github/workflows/s1027-skirt-local.yml'
+      - 'experiments/s1027-skirt-view/local.cjs'
+      - 'experiments/s1027-skirt-view/pins.sh'
+permissions:
+  contents: read
+jobs:
+  linux:
+    if: ${{ github.repository == 'Derek-X-Wang/nvwa' && github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps: &rehearsal
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: entry
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: experiments/s1027-skirt-view
+      - name: Rebuild the exact checked page and compare
+        shell: bash
+        run: |
+          base=$(entry/experiments/s1027-skirt-view/pins.sh "$GITHUB_WORKSPACE/entry" "$GITHUB_WORKSPACE/pins")
+          node entry/experiments/s1027-skirt-view/local.cjs "$([ "$RUNNER_OS" = macOS ] && echo --mac-hosted || echo --linux-hosted)" "$base"
+  mac:
+    # One standard arm64 preflight, only after the same entry passes on Linux.
+    needs: linux
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps: *rehearsal

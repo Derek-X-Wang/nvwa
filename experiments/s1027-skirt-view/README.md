@@ -49,14 +49,34 @@ first and only run, 131 s. No artifact, export, upload or saved page.
 Nobody has looked at the page. Pixel checks prove it draws the computed states,
 not that the skirt looks good. Hosted Linux with software rendering only.
 
-## Later Mac viewing, not written or run
+## Local Mac entry: written, rehearsed on hosted runners only
 
-Cheapest honest route, after the independent review passes and a slot is granted:
-add one local mode that replays the same pins and builds the same page. Require
-the 28 receipts and the complete page SHA-256 above, then write one private 0600
-file and open it in the installed Chrome. A matching page is byte for byte the
-one checked here, and it re-checks its own data when it opens, so no Mac browser
-automation is needed. Only the graphics output would be new. Any mismatch stops
-with no page, no tolerance and no Mac-specific baseline. The host checks in the
-frozen files and their audit workers are the only parts needing a local path.
-Whether this skirt reproduces exactly on a Mac is unknown.
+`local.cjs` rebuilds the same page with an explicit mode. It never pretends to be
+CI, sets no Mac baseline and allows no tolerance. It loads the exact `f77ece5`
+view and changes only the host identity lines and the audit worker entry. The
+host, checkout and private-file guards are the V15 launcher's own (`fc2ccb0`).
+
+Before any file exists, all of these must match the hosted run: 28 trial
+receipts, including the settled, growing-end and unchanged-end state hashes; the
+hash of all 51 states; the 102 displayed pairs; the displayed-coordinate and
+both face-index hashes; and the complete page SHA-256 `9224f8c7...a98393`. The
+page wording is unchanged, so that hash still applies. The first difference
+stops with no page and no retry.
+
+The page is then written once as a new 0600 file in a real, owner-only 0700
+folder outside every checkout, read back and hashed. The entry does not open or
+draw it. Matching bytes are the bytes Chrome was checked on, but only on hosted
+Linux with software rendering: Mac graphics output has not been checked.
+
+Shortest later run, only with a granted slot on an idle Mac. `REVIEWED` is the
+entry commit approved for that slot, already checked out clean here:
+
+```sh
+base=$(experiments/s1027-skirt-view/pins.sh "$PWD" /private/tmp/nvwa-skirt-pins)
+mkdir -m 700 "$HOME/nvwa-skirt-view"
+NVWA_SKIRT_SLOT=granted NVWA_SKIRT_ENTRY_SHA=REVIEWED \
+  node experiments/s1027-skirt-view/local.cjs --mac-private "$base" "$HOME/nvwa-skirt-view"
+open -a "Google Chrome" "$HOME/nvwa-skirt-view/v15-reference-skirt.html"
+```
+
+Open the page only after `LOCAL_RESULT` says `exact page rebuilt`.
