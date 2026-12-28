@@ -710,6 +710,15 @@ fn run(args: &[String]) -> Result<(), CoreError> {
                 "Rebuild nvwa-cli with --features cpu-render to enable windowless silhouette export",
             ));
         }
+        "export-body-glb" => {
+            #[cfg(feature = "cpu-render")]
+            return cpu_render::run_glb(args);
+            #[cfg(not(feature = "cpu-render"))]
+            return Err(CoreError::new(
+                "feature_unavailable",
+                "Rebuild nvwa-cli with --features cpu-render to enable static body GLB export",
+            ));
+        }
         "new-b1"
         | "new-b1-motion"
         | "new-character"
@@ -805,6 +814,7 @@ fn run(args: &[String]) -> Result<(), CoreError> {
                 #[cfg(feature = "cpu-render")]
                 {
                     capabilities["cpu_render"] = cpu_render::capabilities(&document);
+                    capabilities["static_body_glb"] = cpu_render::glb_capabilities(&document);
                 }
                 capabilities["editor_retention"] = serde_json::json!({
                     "limits": nvwa_core::EDITOR_RETENTION_LIMITS,
@@ -974,6 +984,8 @@ fn run(args: &[String]) -> Result<(), CoreError> {
             )?;
             #[cfg(feature = "cpu-render")]
             respond(cpu_render::USAGE)?;
+            #[cfg(feature = "cpu-render")]
+            respond(cpu_render::GLB_USAGE)?;
         }
         _ => {
             return Err(CoreError::new(

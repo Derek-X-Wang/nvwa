@@ -195,27 +195,11 @@ fn level1_body(
     ))
 }
 
-fn render_inner(
+// Shared preparation for the existing rasterizer and the static mesh handoff.
+fn prepare_static_app(
     doc: &SceneDocument,
     bytes: BTreeMap<String, Vec<u8>>,
-    width: u32,
-    height: u32,
-    body_reference: bool,
-    level1: bool,
-) -> Result<CpuImage, String> {
-    validate_export_work(doc)?;
-    if !(64..=2048).contains(&width) || !(64..=2048).contains(&height) {
-        return Err("CPU export dimensions must each be 64..=2048".into());
-    }
-    let (camera, near, far) =
-        crate::stage::camera_geometry(&doc.stage.camera, doc.character.scale)?;
-    let view = camera.to_matrix().inverse();
-    // Same reverse-Z infinite RH perspective used by Bevy's PerspectiveProjection.
-    let projection = Mat4::perspective_infinite_reverse_rh(
-        doc.stage.camera.fov_degrees.to_radians(),
-        width as f32 / height as f32,
-        near,
-    );
+) -> Result<App, String> {
     let mut app = headless_app(bytes);
     app.world_mut()
         .resource_mut::<EditorState>()
@@ -243,10 +227,177 @@ fn render_inner(
         }
         std::thread::sleep(Duration::from_millis(2));
     }
-    let frame = published_cpu_frame_with_body_topology(app.world(), body_reference || level1)?;
+    Ok(app)
+}
+
+fn static_frame<'a>(
+    app: &'a App,
+    doc: &SceneDocument,
+    full_body: bool,
+) -> Result<PublishedCpuFrame<'a>, String> {
+    let frame = published_cpu_frame_with_body_topology(app.world(), full_body)?;
     if frame.doc != doc || frame.sample.position != 0.0 || !frame.sample.clip_id.is_empty() {
         return Err("Published CPU frame differs from requested Work/static pose".into());
     }
+    Ok(frame)
+}
+
+/// Exact admitted waist profile only. The existing CPU render admission remains
+/// the authority for document validation, including static pose and appearance.
+pub fn validate_static_body_work(doc: &SceneDocument) -> Result<(), String> {
+    validate_export_work(doc)?;
+    if doc.profile != nvwa_core::CharacterProfile::b1_character_waist() {
+        return Err("Static GLB export requires the canonical B1 waist profile".into());
+    }
+    Ok(())
+}
+
+/// Original indexed body in model metres, with duplicate render slots retained
+/// at seams. `stage_transform` maps model positions into the saved rehearsal
+/// stage, including orientation, rest grounding and character scale.
+pub struct StaticBodySnapshot {
+    pub positions: Vec<[f32; 3]>,
+    pub texcoords: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    pub source_ids: Vec<u16>,
+    pub render_slots: Vec<usize>,
+    pub stage_transform: [f32; 16],
+}
+
+pub fn evaluate_static_body(
+    doc: &SceneDocument,
+    bytes: BTreeMap<String, Vec<u8>>,
+) -> Result<StaticBodySnapshot, String> {
+    use bevy::mesh::VertexAttributeValues;
+    validate_static_body_work(doc)?;
+    let app = prepare_static_app(doc, bytes)?;
+    let frame = static_frame(&app, doc, true)?;
+    if frame.sample.diagnostic != doc.character.diagnostic_pose.as_deref().unwrap_or_default()
+        || frame.sample.source != 0.0
+        || app.world().resource::<Playback>().playing
+    {
+        return Err("Published CPU frame differs from saved diagnostic pose".into());
+    }
+    let part = frame
+        .parts
+        .iter()
+        .find(|part| part.name == "body")
+        .ok_or("Published body absent")?;
+    let source = frame
+        .active
+        .parts
+        .first()
+        .filter(|part| part.name == "body")
+        .ok_or("Fitted body absent")?;
+    let meshes = app.world().resource::<Assets<Mesh>>();
+    let raw = meshes
+        .get(&source.source_mesh)
+        .ok_or("Original body mesh absent")?;
+    let fitted = meshes.get(&source.mesh).ok_or("Fitted body mesh absent")?;
+    let uv = match raw.attribute(Mesh::ATTRIBUTE_UV_0) {
+        Some(VertexAttributeValues::Float32x2(uv))
+            if uv.iter().flatten().all(|v| v.is_finite()) =>
+        {
+            uv
+        }
+        _ => return Err("Original body UVs absent or nonfinite".into()),
+    };
+    let raw_positions = match raw.attribute(Mesh::ATTRIBUTE_POSITION) {
+        Some(VertexAttributeValues::Float32x3(positions)) => positions,
+        _ => return Err("Original body positions absent".into()),
+    };
+    let source_vertices = &app
+        .world()
+        .resource::<Assets<ObjVertsAsset>>()
+        .get(&source.source_vertices)
+        .ok_or("Original body source vertices absent")?
+        .vertices;
+    let full = part
+        .full_body_indices
+        .as_ref()
+        .ok_or("Complete body topology absent")?;
+    if fitted.attribute(Mesh::ATTRIBUTE_UV_0) != raw.attribute(Mesh::ATTRIBUTE_UV_0)
+        || !raw
+            .indices()
+            .zip(fitted.indices())
+            .is_some_and(|(a, b)| a.iter().eq(b.iter()))
+        || part.source_ids.len() != part.frame.positions.len()
+        || uv.len() != part.source_ids.len()
+        || raw_positions.len() != part.source_ids.len()
+        || full.len() != 26_756 * 3
+        || !part.transform.iter().all(|v| v.is_finite())
+    {
+        return Err("Original/fitted/published body correspondence mismatch".into());
+    }
+    // The original full body selection already excludes helper geometry. Keep
+    // every used render slot, even if another slot has identical coordinates.
+    let slots: BTreeSet<_> = full.iter().copied().collect();
+    let mut remap = vec![None; part.source_ids.len()];
+    let mut snapshot = StaticBodySnapshot {
+        positions: Vec::with_capacity(slots.len()),
+        texcoords: Vec::with_capacity(slots.len()),
+        indices: Vec::with_capacity(full.len()),
+        source_ids: Vec::with_capacity(slots.len()),
+        render_slots: Vec::with_capacity(slots.len()),
+        stage_transform: part.transform,
+    };
+    let mut source_positions = vec![None; 13_380];
+    for slot in slots {
+        let id = *part
+            .source_ids
+            .get(slot)
+            .ok_or("Body render slot outside source binding")?;
+        let id_index = usize::from(id);
+        let position = part.frame.positions[slot];
+        if id_index >= source_positions.len()
+            || source_vertices.get(id_index).map(|v| v.to_array()) != Some(raw_positions[slot])
+            || !position.iter().all(|v| v.is_finite())
+            || source_positions[id_index].is_some_and(|p| p != position)
+        {
+            return Err("Body source correspondence or evaluated seam positions differ".into());
+        }
+        source_positions[id_index] = Some(position);
+        remap[slot] = Some(snapshot.positions.len() as u32);
+        snapshot.positions.push(position);
+        // The existing OBJ loader already flips V into glTF's UV convention.
+        snapshot.texcoords.push(uv[slot]);
+        snapshot.source_ids.push(id);
+        snapshot.render_slots.push(slot);
+    }
+    if source_positions.iter().any(Option::is_none) {
+        return Err("Original body source vertex coverage incomplete".into());
+    }
+    for &slot in full {
+        snapshot
+            .indices
+            .push(remap[slot].ok_or("Body triangle slot absent")?);
+    }
+    Ok(snapshot)
+}
+
+fn render_inner(
+    doc: &SceneDocument,
+    bytes: BTreeMap<String, Vec<u8>>,
+    width: u32,
+    height: u32,
+    body_reference: bool,
+    level1: bool,
+) -> Result<CpuImage, String> {
+    validate_export_work(doc)?;
+    if !(64..=2048).contains(&width) || !(64..=2048).contains(&height) {
+        return Err("CPU export dimensions must each be 64..=2048".into());
+    }
+    let (camera, near, far) =
+        crate::stage::camera_geometry(&doc.stage.camera, doc.character.scale)?;
+    let view = camera.to_matrix().inverse();
+    // Same reverse-Z infinite RH perspective used by Bevy's PerspectiveProjection.
+    let projection = Mat4::perspective_infinite_reverse_rh(
+        doc.stage.camera.fov_degrees.to_radians(),
+        width as f32 / height as f32,
+        near,
+    );
+    let app = prepare_static_app(doc, bytes)?;
+    let frame = static_frame(&app, doc, body_reference || level1)?;
     let mut raster = Raster::new(width, height);
     let mut geometry_bytes = Vec::new();
     let mut parts = Vec::new();
