@@ -5,8 +5,9 @@ pub use appearance::{AppearanceStatus, appearance_snapshot, appearance_status};
 mod stage;
 #[cfg(feature = "cpu-render")]
 pub use b1::cpu_render::{
-    CpuImage, render_body_reference, render_body_reference_level1, render_silhouette,
-    render_silhouette_level1, validate_export_work,
+    CpuImage, StaticBodySnapshot, evaluate_static_body, render_body_reference,
+    render_body_reference_level1, render_silhouette, render_silhouette_level1,
+    validate_export_work, validate_static_body_work,
 };
 pub use b1::{
     B1ContactHand, B1DisplaySubdivision, B1DisplaySubdivisionStatus, B1DoorMeasurement,

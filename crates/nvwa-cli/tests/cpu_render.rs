@@ -984,3 +984,171 @@ fn chest_placement_export_is_discoverable_as_supported() {
             .contains("chest-placement")
     );
 }
+
+#[test]
+fn static_body_glb_from_saved_waist_and_pose_matches_evaluated_snapshot() {
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+    let t = Trial::new();
+    let root = assets();
+    let cli = |args: &[&Path]| {
+        let _slot = render_slot();
+        Command::new(env!("CARGO_BIN_EXE_nvwa-cli"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let base = t.0.join("baseline.json");
+    let created = cli(&[Path::new("new-character-waist"), &root, &base]);
+    assert!(created.status.success(), "{:?}", created);
+    let original = std::fs::read(&base).unwrap();
+    let baseline = SceneDocument::from_json(std::str::from_utf8(&original).unwrap()).unwrap();
+    let edit = |input: &Path, output: &Path, revision, command: Value| {
+        let path = t.0.join("command.json");
+        std::fs::write(&path, serde_json::to_vec(&serde_json::json!({
+            "command_id":format!("glb-{revision}"),"expected_revision":revision,"command":command
+        })).unwrap()).unwrap();
+        let result = cli(&[Path::new("apply"), input, &path, output]);
+        assert!(result.status.success(), "{:?}", result);
+    };
+    let waist = t.0.join("waist.json");
+    let repeat = t.0.join("waist-repeat.json");
+    for path in [&waist, &repeat] {
+        edit(
+            &base,
+            path,
+            0,
+            serde_json::json!({"type":"set_parameters","character_id":baseline.character.id,"values":{"waist_circumference":1.0}}),
+        );
+    }
+    let posed = t.0.join("posed.json");
+    edit(
+        &waist,
+        &posed,
+        1,
+        serde_json::json!({"type":"set_diagnostic_pose","character_id":baseline.character.id,"pose_id":"elbow"}),
+    );
+    let scaled = t.0.join("scaled.json");
+    edit(
+        &posed,
+        &scaled,
+        2,
+        serde_json::json!({"type":"set_scale","character_id":baseline.character.id,"scale":1.25}),
+    );
+    let manifest_path = root.join(&baseline.profile.asset_path);
+    let manifest = std::fs::read(&manifest_path).unwrap();
+    let descriptor: Value = serde_json::from_slice(&manifest).unwrap();
+    let mut asset_bytes = BTreeMap::new();
+    for file in descriptor["files"].as_array().unwrap() {
+        let relative = Path::new(&baseline.profile.asset_path)
+            .parent()
+            .unwrap()
+            .join(file["path"].as_str().unwrap());
+        asset_bytes.insert(
+            relative.to_str().unwrap().to_owned(),
+            std::fs::read(root.join(&relative)).unwrap(),
+        );
+    }
+    asset_bytes.insert(baseline.profile.asset_path.clone(), manifest);
+    let export = |work: &Path, out: &Path| {
+        cli(&[
+            Path::new("export-body-glb"),
+            work,
+            Path::new("--assets"),
+            &root,
+            Path::new("--output"),
+            out,
+        ])
+    };
+    let mut evaluated = Vec::new();
+    for (label, work) in [("baseline", &base), ("waist", &waist), ("posed", &scaled)] {
+        let saved = std::fs::read(work).unwrap();
+        let doc = SceneDocument::from_json(std::str::from_utf8(&saved).unwrap()).unwrap();
+        let valid = cli(&[Path::new("validate"), work, &root]);
+        assert!(valid.status.success(), "{:?}", valid);
+        let out = t.0.join(format!("{label}-glb"));
+        let receipt = success(export(work, &out));
+        let glb = out.join("body.glb");
+        let raw_glb = std::fs::read(&glb).unwrap();
+        assert_eq!(
+            receipt["glb_sha256"],
+            format!("{:x}", Sha256::digest(&raw_glb))
+        );
+        assert_eq!(
+            receipt["work_sha256"],
+            format!("{:x}", Sha256::digest(&saved))
+        );
+        assert_eq!(
+            receipt["diagnostic_pose"],
+            serde_json::json!(doc.character.diagnostic_pose)
+        );
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+        // Independently evaluate the admitted Work in the runtime, then read
+        // actual on-disk GLB accessors using the existing Python fixture parser.
+        let snapshot = nvwa_runtime::evaluate_static_body(&doc, asset_bytes.clone()).unwrap();
+        let expected = t.0.join(format!("{label}-expected.json"));
+        std::fs::write(&expected, serde_json::to_vec(&serde_json::json!({
+            "positions":snapshot.positions,"texcoords":snapshot.texcoords,"indices":snapshot.indices,
+            "source_ids":snapshot.source_ids,"render_slots":snapshot.render_slots,"stage_transform":snapshot.stage_transform
+        })).unwrap()).unwrap();
+        let check = Command::new("python3")
+            .arg("-B")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/check_static_body_glb.py"))
+            .arg(&glb)
+            .arg(&expected)
+            .arg(manifest_path.parent().unwrap().join("base.obj"))
+            .output()
+            .unwrap();
+        assert!(
+            check.status.success(),
+            "{}: {}",
+            label,
+            String::from_utf8_lossy(&check.stderr)
+        );
+        println!("{label}: {}", String::from_utf8_lossy(&check.stdout));
+        assert_eq!(std::fs::read(work).unwrap(), saved);
+        evaluated.push(snapshot);
+        reject(export(work, &out), "output_exists");
+        assert_eq!(std::fs::read(&glb).unwrap(), raw_glb);
+    }
+    let change = |a: &nvwa_runtime::StaticBodySnapshot, b: &nvwa_runtime::StaticBodySnapshot| {
+        assert_eq!(a.indices, b.indices);
+        assert_eq!(a.source_ids, b.source_ids);
+        assert_eq!(a.texcoords, b.texcoords);
+        a.positions
+            .iter()
+            .zip(&b.positions)
+            .map(|(a, b)| {
+                a.iter()
+                    .zip(b)
+                    .map(|(x, y)| (x - y).abs())
+                    .fold(0.0_f32, f32::max)
+            })
+            .fold(0.0_f32, f32::max)
+    };
+    let waist_delta = change(&evaluated[0], &evaluated[1]);
+    let pose_delta = change(&evaluated[1], &evaluated[2]);
+    assert!(
+        waist_delta > 0.01 && pose_delta > 0.05,
+        "waist {waist_delta}, pose {pose_delta}"
+    );
+    assert_ne!(evaluated[1].stage_transform, evaluated[2].stage_transform);
+    println!("model max component deltas metres: waist={waist_delta}, pose={pose_delta}");
+    let repeat_dir = t.0.join("repeat-glb");
+    success(export(&repeat, &repeat_dir));
+    assert_eq!(
+        std::fs::read(repeat_dir.join("body.glb")).unwrap(),
+        std::fs::read(t.0.join("waist-glb/body.glb")).unwrap()
+    );
+    let unsupported = t.work("unsupported", &neutral());
+    let rejected = t.0.join("rejected-glb");
+    reject(export(&unsupported, &rejected), "unsupported_render");
+    assert!(!rejected.exists());
+    let mut invalid = serde_json::from_slice::<Value>(&original).unwrap();
+    invalid["profile"]["id"] = "not-admitted".into();
+    let invalid_path = t.0.join("invalid.json");
+    std::fs::write(&invalid_path, serde_json::to_vec(&invalid).unwrap()).unwrap();
+    let failure = export(&invalid_path, &rejected);
+    assert!(!failure.status.success() && failure.stdout.is_empty() && !rejected.exists());
+    assert_eq!(std::fs::read(&base).unwrap(), original);
+}

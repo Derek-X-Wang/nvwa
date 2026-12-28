@@ -63,26 +63,38 @@ struct Options {
     body_reference: bool,
     level1: bool,
 }
+fn option_pairs<'a>(
+    args: &'a [String],
+    allowed: &[&str],
+    usage: &str,
+) -> Result<BTreeMap<&'a str, &'a str>, CoreError> {
+    let mut opts = BTreeMap::new();
+    for pair in args.chunks(2) {
+        if pair.len() != 2
+            || !allowed.contains(&pair[0].as_str())
+            || opts.insert(pair[0].as_str(), pair[1].as_str()).is_some()
+        {
+            return Err(error("usage", usage));
+        }
+    }
+    Ok(opts)
+}
+
 fn options(args: &[String]) -> Result<Options, CoreError> {
     let usage = || error("usage", USAGE);
     let work = args.get(1).ok_or_else(usage)?.into();
-    let mut opts = BTreeMap::new();
-    for pair in args[2..].chunks(2) {
-        if pair.len() != 2
-            || ![
-                "--assets",
-                "--output",
-                "--width",
-                "--height",
-                "--mode",
-                "--subdivision",
-            ]
-            .contains(&pair[0].as_str())
-            || opts.insert(pair[0].as_str(), pair[1].as_str()).is_some()
-        {
-            return Err(usage());
-        }
-    }
+    let opts = option_pairs(
+        &args[2..],
+        &[
+            "--assets",
+            "--output",
+            "--width",
+            "--height",
+            "--mode",
+            "--subdivision",
+        ],
+        USAGE,
+    )?;
     if opts
         .get("--mode")
         .is_some_and(|m| !matches!(*m, "silhouette" | "body-reference"))
@@ -133,13 +145,18 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
         .and_then(|()| file.sync_all())
         .map_err(|e| error("file_write", e))
 }
-pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
-    let opts = options(args)?;
-    match std::fs::symlink_metadata(&opts.output) {
+fn ensure_new_output(output: &Path) -> Result<(), CoreError> {
+    match std::fs::symlink_metadata(output) {
         Ok(_) => return Err(error("output_exists", "CPU output must be a new directory")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(error("file_metadata", e)),
     }
+    Ok(())
+}
+
+pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
+    let opts = options(args)?;
+    ensure_new_output(&opts.output)?;
     let raw = read(&opts.work)?;
     let doc = SceneDocument::from_json(&raw)?;
     let requested: serde_json::Value = serde_json::from_str(&raw).map_err(|e| error("parse", e))?;
@@ -263,4 +280,109 @@ mod tests {
             assert!(options(&args(s)).is_err());
         }
     }
+}
+
+pub(super) const GLB_USAGE: &str = "  export-body-glb <work.json> --assets <root> --output <new-directory>\nStatic GLB: canonical B1 waist profile, empty timeline, appearance none, saved diagnostic pose. Original full body, right-handed model metres (X lateral, Y up, +Z forward, original CCW), with saved stage placement in the node matrix; no materials, rig or motion. Writes body.glb.";
+
+pub(super) fn glb_capabilities(doc: &SceneDocument) -> serde_json::Value {
+    serde_json::json!({"schema_version":1,"compiled":true,"current_work_supported":nvwa_runtime::validate_static_body_work(doc).is_ok(),"profile":"nvwa-mpfb-b1-waist-v1","output":"new_directory_body_glb","usage":GLB_USAGE})
+}
+
+pub(super) fn run_glb(args: &[String]) -> Result<(), CoreError> {
+    let usage = || error("usage", GLB_USAGE);
+    let work = Path::new(args.get(1).ok_or_else(usage)?);
+    let opts = option_pairs(&args[2..], &["--assets", "--output"], GLB_USAGE)?;
+    let root = Path::new(opts.get("--assets").ok_or_else(usage)?);
+    let output = Path::new(opts.get("--output").ok_or_else(usage)?);
+    ensure_new_output(output)?;
+    let raw = read(work)?;
+    let doc = SceneDocument::from_json(&raw)?;
+    nvwa_runtime::validate_static_body_work(&doc).map_err(|e| error("unsupported_render", e))?;
+    let bytes = assets(&doc, root)?;
+    let asset_hashes: BTreeMap<_, _> = bytes
+        .iter()
+        .map(|(path, data)| (path.clone(), sha(data)))
+        .collect();
+    let snapshot =
+        nvwa_runtime::evaluate_static_body(&doc, bytes).map_err(|e| error("render_failed", e))?;
+    let glb = encode_glb(&snapshot)?;
+    let receipt = serde_json::json!({
+        "schema_version":1,"status":"exported","profile":doc.profile.id,"document_revision":doc.revision,
+        "work_sha256":sha(raw.as_bytes()),"asset_sha256":asset_hashes,"diagnostic_pose":doc.character.diagnostic_pose,
+        "parameters":doc.character.parameters,"glb_sha256":sha(&glb),"vertices":snapshot.positions.len(),
+        "triangles":snapshot.indices.len()/3,"stage_transform":snapshot.stage_transform,
+        "coordinate_system":"model_metres_right_handed_x_lateral_y_up_z_forward_ccw; node_matrix_maps_to_saved_stage"
+    });
+    // The existing directory claim never replaces an output or edits a Work.
+    // Publish the synced complete GLB under its final name atomically, without
+    // overwriting even a concurrently created file. A partial file has no GLB
+    // filename and cannot be mistaken for the completed output.
+    std::fs::create_dir(output).map_err(|e| error("file_create", e))?;
+    let pending = output.join(".body.pending");
+    write_new(&pending, &glb)?;
+    std::fs::hard_link(&pending, output.join("body.glb")).map_err(|e| error("file_create", e))?;
+    std::fs::remove_file(pending).map_err(|e| error("file_write", e))?;
+    respond(serde_json::json!({"status":"exported","output":output,"receipt":receipt}))
+}
+
+/// Encode the snapshot without remapping, welding, recomputing or transforming
+/// vertices. The node matrix preserves the published stage transform separately.
+fn encode_glb(body: &nvwa_runtime::StaticBodySnapshot) -> Result<Vec<u8>, CoreError> {
+    let mut bin = Vec::new();
+    let mut minimum = [f32::INFINITY; 3];
+    let mut maximum = [f32::NEG_INFINITY; 3];
+    for p in &body.positions {
+        for axis in 0..3 {
+            minimum[axis] = minimum[axis].min(p[axis]);
+            maximum[axis] = maximum[axis].max(p[axis]);
+            bin.extend_from_slice(&p[axis].to_le_bytes());
+        }
+    }
+    let uv_offset = bin.len();
+    for uv in &body.texcoords {
+        for component in uv {
+            bin.extend_from_slice(&component.to_le_bytes());
+        }
+    }
+    let index_offset = bin.len();
+    for index in &body.indices {
+        bin.extend_from_slice(&index.to_le_bytes());
+    }
+    let doc = serde_json::json!({
+        "asset":{"version":"2.0","generator":"Nvwa static body export"},
+        "scene":0,"scenes":[{"nodes":[0]}],
+        "nodes":[{"name":"body","mesh":0,"matrix":body.stage_transform}],
+        "meshes":[{"name":"body","primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"indices":2,"mode":4}],
+            "extras":{"source_ids":body.source_ids,"render_slots":body.render_slots,
+                "coordinate_system":"right_handed_model_metres_x_lateral_y_up_z_forward_original_ccw",
+                "source_id_base":0,"render_slot_base":0}}],
+        "buffers":[{"byteLength":bin.len()}],
+        "bufferViews":[
+            {"buffer":0,"byteOffset":0,"byteLength":uv_offset,"target":34962},
+            {"buffer":0,"byteOffset":uv_offset,"byteLength":index_offset-uv_offset,"target":34962},
+            {"buffer":0,"byteOffset":index_offset,"byteLength":bin.len()-index_offset,"target":34963}],
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":body.positions.len(),"type":"VEC3","min":minimum,"max":maximum},
+            {"bufferView":1,"componentType":5126,"count":body.texcoords.len(),"type":"VEC2"},
+            {"bufferView":2,"componentType":5125,"count":body.indices.len(),"type":"SCALAR"}]
+    });
+    let mut json = serde_json::to_vec(&doc).map_err(|e| error("serialize", e))?;
+    while json.len() % 4 != 0 {
+        json.push(b' ');
+    }
+    // Every BIN element is already 4-byte aligned. The admitted asset bounds
+    // limit the entire file to a small fraction of the GLB u32 length field.
+    let total =
+        u32::try_from(12 + 8 + json.len() + 8 + bin.len()).map_err(|e| error("serialize", e))?;
+    let mut glb = Vec::with_capacity(total as usize);
+    glb.extend_from_slice(b"glTF");
+    glb.extend_from_slice(&2u32.to_le_bytes());
+    glb.extend_from_slice(&total.to_le_bytes());
+    glb.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    glb.extend_from_slice(b"JSON");
+    glb.extend_from_slice(&json);
+    glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+    glb.extend_from_slice(b"BIN\0");
+    glb.extend_from_slice(&bin);
+    Ok(glb)
 }
