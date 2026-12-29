@@ -710,6 +710,15 @@ fn run(args: &[String]) -> Result<(), CoreError> {
                 "Rebuild nvwa-cli with --features cpu-render to enable windowless silhouette export",
             ));
         }
+        "export-fixture-glb" => {
+            #[cfg(all(feature = "cpu-render", feature = "motion-query"))]
+            return cpu_render::run_fixture_glb(args);
+            #[cfg(not(all(feature = "cpu-render", feature = "motion-query")))]
+            return Err(CoreError::new(
+                "feature_unavailable",
+                "Rebuild nvwa-cli with --features cpu-render,motion-query to enable authored fixture GLB export",
+            ));
+        }
         "export-body-glb" => {
             #[cfg(feature = "cpu-render")]
             return cpu_render::run_glb(args);
@@ -815,6 +824,11 @@ fn run(args: &[String]) -> Result<(), CoreError> {
                 {
                     capabilities["cpu_render"] = cpu_render::capabilities(&document);
                     capabilities["static_body_glb"] = cpu_render::glb_capabilities(&document);
+                }
+                #[cfg(all(feature = "cpu-render", feature = "motion-query"))]
+                {
+                    capabilities["static_fixture_glb"] =
+                        cpu_render::fixture_glb_capabilities(&document);
                 }
                 capabilities["editor_retention"] = serde_json::json!({
                     "limits": nvwa_core::EDITOR_RETENTION_LIMITS,
@@ -986,6 +1000,8 @@ fn run(args: &[String]) -> Result<(), CoreError> {
             respond(cpu_render::USAGE)?;
             #[cfg(feature = "cpu-render")]
             respond(cpu_render::GLB_USAGE)?;
+            #[cfg(all(feature = "cpu-render", feature = "motion-query"))]
+            respond(cpu_render::FIXTURE_GLB_USAGE)?;
         }
         _ => {
             return Err(CoreError::new(

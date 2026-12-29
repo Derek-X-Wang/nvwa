@@ -254,3 +254,24 @@ The opt-in `cpu-render` CLI feature exports a static eight-parameter Work using
 the production CPU body/garment meshes and saved perspective camera, without a
 browser or GPU adapter. Read [the supported scope, command and output contract](cpu-render.md).
 This is a silhouette reference mode, not appearance/PBR or motion acceptance.
+
+### Optional authored fixture GLB export
+
+Build the CLI with both `cpu-render,motion-query` features to enable
+`export-fixture-glb <work.json> --assets <root> --output <new-directory>`.
+Discovery reports `static_fixture_glb.current_work_supported` for the saved
+Work metadata. Export also verifies the asset bytes and evaluated geometry.
+The only admitted character is the original built-in CC0 authored humanoid
+(`assets/character.profile.json`), with the exact profile and GLB hash.
+The four saved morph parameters are baked into its rest geometry. Use unit
+scale, appearance none, no reference motion or diagnostic pose, and an empty
+timeline. A new fixture Work has an authored timeline. To export rest,
+explicitly apply `{"type":"set_timeline","clips":[]}` to a separate saved Work
+using the ordinary command envelope. A nonempty timeline is refused.
+
+The new directory contains `character.glb`, and the CLI responds with a receipt
+including the Work, asset and GLB hashes. It exports nine indexed character
+meshes in evaluated world metres with identity nodes, a single opaque rough
+nonmetallic double-sided neutral gray material, and POSITION plus triangle
+indices. The stage, normals, UVs, textures, original materials, rig, morph
+streams and animations are excluded. Existing output directories are refused.
