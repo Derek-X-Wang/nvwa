@@ -1152,3 +1152,200 @@ fn static_body_glb_from_saved_waist_and_pose_matches_evaluated_snapshot() {
     assert!(!failure.status.success() && failure.stdout.is_empty() && !rejected.exists());
     assert_eq!(std::fs::read(&base).unwrap(), original);
 }
+
+#[cfg(feature = "motion-query")]
+#[test]
+fn authored_fixture_glb_normal_cli_scope_and_reopen() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    use std::fs;
+
+    let t = Trial::new();
+    let root = t.0.join("assets");
+    fs::create_dir_all(root.join("fixtures")).unwrap();
+    let profile = assets().join("character.profile.json");
+    let asset = root.join("fixtures/nvwa-humanoid.glb");
+    fs::copy(assets().join("fixtures/nvwa-humanoid.glb"), &asset).unwrap();
+    let cli = |args: &[&Path]| {
+        let _slot = render_slot();
+        Command::new(env!("CARGO_BIN_EXE_nvwa-cli"))
+            .args(args)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap()
+    };
+    let checked = |args: &[&Path]| {
+        let result = cli(args);
+        assert!(result.status.success(), "{:?}", result);
+        result.stdout
+    };
+    let export = |work: &Path, out: &Path| {
+        cli(&[
+            Path::new("export-fixture-glb"),
+            work,
+            Path::new("--assets"),
+            &root,
+            Path::new("--output"),
+            out,
+        ])
+    };
+    let capabilities = |work: &Path| {
+        let bytes = checked(&[Path::new("describe-capabilities"), work]);
+        serde_json::from_slice::<Value>(&bytes).unwrap()["static_fixture_glb"].clone()
+    };
+    let idle = t.0.join("idle.json");
+    checked(&[Path::new("new"), &profile, &idle]);
+    let idle_bytes = fs::read(&idle).unwrap();
+    assert_eq!(capabilities(&idle)["current_work_supported"], false);
+    let refused = t.0.join("refused");
+    let error = export(&idle, &refused);
+    assert!(String::from_utf8_lossy(&error.stderr).contains("set_timeline"));
+    reject(error, "unsupported_fixture_work");
+    assert!(!refused.exists());
+    assert_eq!(fs::read(&idle).unwrap(), idle_bytes);
+
+    let command = t.0.join("command.json");
+    let edit = |input: &Path, output: &Path, revision, action: Value| {
+        fs::write(&command, serde_json::to_vec(&json!({
+            "command_id":format!("fixture-{revision}"),"expected_revision":revision,"command":action
+        })).unwrap()).unwrap();
+        checked(&[Path::new("apply"), input, &command, output]);
+    };
+    let baseline = t.0.join("baseline.json");
+    edit(
+        &idle,
+        &baseline,
+        0,
+        json!({"type":"set_timeline","clips":[]}),
+    );
+    let values = json!({"jaw_width":0.25,"nose_width":0.5,"smile":0.75,"shoulder_width":0.375});
+    let edited = t.0.join("edited.json");
+    edit(
+        &baseline,
+        &edited,
+        1,
+        json!({
+            "type":"set_parameters","character_id":"character-1","values":values
+        }),
+    );
+    let reopened = t.0.join("reopened.json");
+    checked(&[Path::new("save"), &edited, &reopened]);
+    assert_eq!(fs::read(&edited).unwrap(), fs::read(&reopened).unwrap());
+    let mut outputs = Vec::new();
+    for (label, work) in [
+        ("baseline", &baseline),
+        ("edited", &edited),
+        ("reopened", &reopened),
+    ] {
+        let saved = fs::read(work).unwrap();
+        checked(&[Path::new("validate"), work, &root]);
+        assert_eq!(capabilities(work)["current_work_supported"], true);
+        let out = t.0.join(label);
+        let receipt = success(export(work, &out));
+        let bytes = fs::read(out.join("character.glb")).unwrap();
+        assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
+        assert_eq!(
+            receipt["work_sha256"],
+            format!("{:x}", Sha256::digest(&saved))
+        );
+        assert_eq!(
+            receipt["glb_sha256"],
+            format!("{:x}", Sha256::digest(&bytes))
+        );
+        assert_eq!(
+            receipt["asset_sha256"]["fixtures/nvwa-humanoid.glb"],
+            "f13e0189ae9a1bed17d7cf3e367e495d81ffd31b9a050b76dc1cf2e5bdff6eb6"
+        );
+        assert_eq!(receipt["parts"], 9);
+        assert_eq!(receipt["vertices"], 24736);
+        assert_eq!(receipt["triangles"], 48020);
+        assert_eq!(&bytes[..4], b"glTF");
+        assert_eq!(
+            u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+            bytes.len()
+        );
+        let json_length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let document: Value = serde_json::from_slice(&bytes[20..20 + json_length]).unwrap();
+        assert_eq!(document["nodes"].as_array().unwrap().len(), 9);
+        assert_eq!(document["meshes"].as_array().unwrap().len(), 9);
+        assert_eq!(
+            document["materials"],
+            json!([{
+                "name":"Neutral gray","doubleSided":true,"alphaMode":"OPAQUE",
+                "pbrMetallicRoughness":{"baseColorFactor":[0.5,0.5,0.5,1.0],"metallicFactor":0.0,"roughnessFactor":1.0}
+            }])
+        );
+        for mesh in document["meshes"].as_array().unwrap() {
+            let primitive = &mesh["primitives"][0];
+            assert_eq!(primitive["attributes"].as_object().unwrap().len(), 1);
+            assert!(primitive["attributes"]["POSITION"].is_u64());
+            assert_eq!(primitive["material"], 0);
+            assert!(primitive.get("targets").is_none());
+        }
+        for excluded in ["skins", "animations", "textures", "images", "cameras"] {
+            assert!(document.get(excluded).is_none());
+        }
+        assert_eq!(fs::read(work).unwrap(), saved);
+        reject(export(work, &out), "output_exists");
+        assert_eq!(fs::read(out.join("character.glb")).unwrap(), bytes);
+        outputs.push(bytes);
+    }
+    assert_ne!(outputs[0], outputs[1]);
+    assert_eq!(outputs[1], outputs[2]);
+
+    let mut unsupported =
+        SceneDocument::from_json(&fs::read_to_string(&baseline).unwrap()).unwrap();
+    unsupported.character.scale = 1.25;
+    let scaled = t.work("scaled", &unsupported);
+    unsupported.character.scale = 1.0;
+    unsupported.profile.license = "changed license".into();
+    let different_profile = t.work("different-profile", &unsupported);
+    let b1 = t.work(
+        "b1",
+        &SceneDocument::from_profile(CharacterProfile::b1()).unwrap(),
+    );
+    for work in [&scaled, &different_profile, &b1] {
+        assert_eq!(capabilities(work)["current_work_supported"], false);
+        reject(export(work, &refused), "unsupported_fixture_work");
+        assert!(!refused.exists());
+    }
+    reject(
+        cli(&[
+            Path::new("export-fixture-glb"),
+            &baseline,
+            Path::new("--assets"),
+            &root,
+            Path::new("--output"),
+            &refused,
+            Path::new("--output"),
+            &refused,
+        ]),
+        "usage",
+    );
+    assert!(!refused.exists());
+    let mut relocated = SceneDocument::from_json(&fs::read_to_string(&baseline).unwrap()).unwrap();
+    relocated.profile.asset_path = "authored.glb".into();
+    let target = root.join(&relocated.profile.asset_path);
+    fs::copy(&asset, &target).unwrap();
+    let relocated = t.work("relocated", &relocated);
+    let relocated_output = t.0.join("relocated");
+    assert_eq!(capabilities(&relocated)["current_work_supported"], true);
+    success(export(&relocated, &relocated_output));
+    assert_eq!(
+        fs::read(relocated_output.join("character.glb")).unwrap(),
+        outputs[0]
+    );
+    fs::write(&asset, b"wrong asset").unwrap();
+    reject(export(&baseline, &refused), "asset_hash_mismatch");
+    assert!(!refused.exists());
+    fs::remove_file(&asset).unwrap();
+    reject(export(&baseline, &refused), "asset_missing");
+    assert!(!refused.exists());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&target, &asset).unwrap();
+        reject(export(&baseline, &refused), "unsafe_asset_path");
+        assert!(!refused.exists());
+    }
+}

@@ -317,72 +317,193 @@ pub(super) fn run_glb(args: &[String]) -> Result<(), CoreError> {
     // Publish the synced complete GLB under its final name atomically, without
     // overwriting even a concurrently created file. A partial file has no GLB
     // filename and cannot be mistaken for the completed output.
-    std::fs::create_dir(output).map_err(|e| error("file_create", e))?;
-    let pending = output.join(".body.pending");
-    write_new(&pending, &glb)?;
-    std::fs::hard_link(&pending, output.join("body.glb")).map_err(|e| error("file_create", e))?;
-    std::fs::remove_file(pending).map_err(|e| error("file_write", e))?;
+    publish_glb(output, ".body.pending", "body.glb", &glb)?;
     respond(serde_json::json!({"status":"exported","output":output,"receipt":receipt}))
+}
+
+fn publish_glb(output: &Path, pending_name: &str, name: &str, glb: &[u8]) -> Result<(), CoreError> {
+    std::fs::create_dir(output).map_err(|e| error("file_create", e))?;
+    let pending = output.join(pending_name);
+    write_new(&pending, glb)?;
+    std::fs::hard_link(&pending, output.join(name)).map_err(|e| error("file_create", e))?;
+    std::fs::remove_file(pending).map_err(|e| error("file_write", e))
 }
 
 /// Encode the snapshot without remapping, welding, recomputing or transforming
 /// vertices. The node matrix preserves the published stage transform separately.
 fn encode_glb(body: &nvwa_runtime::StaticBodySnapshot) -> Result<Vec<u8>, CoreError> {
-    let mut bin = Vec::new();
-    let mut minimum = [f32::INFINITY; 3];
-    let mut maximum = [f32::NEG_INFINITY; 3];
-    for p in &body.positions {
-        for axis in 0..3 {
-            minimum[axis] = minimum[axis].min(p[axis]);
-            maximum[axis] = maximum[axis].max(p[axis]);
-            bin.extend_from_slice(&p[axis].to_le_bytes());
-        }
-    }
-    let uv_offset = bin.len();
-    for uv in &body.texcoords {
-        for component in uv {
-            bin.extend_from_slice(&component.to_le_bytes());
-        }
-    }
-    let index_offset = bin.len();
-    for index in &body.indices {
-        bin.extend_from_slice(&index.to_le_bytes());
-    }
+    let mut geometry = GlbGeometry::default();
+    let primitive = geometry.primitive(&body.positions, Some(&body.texcoords), &body.indices);
     let doc = serde_json::json!({
         "asset":{"version":"2.0","generator":"Nvwa static body export"},
         "scene":0,"scenes":[{"nodes":[0]}],
         "nodes":[{"name":"body","mesh":0,"matrix":body.stage_transform}],
-        "meshes":[{"name":"body","primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"indices":2,"mode":4}],
+        "meshes":[{"name":"body","primitives":[primitive],
             "extras":{"source_ids":body.source_ids,"render_slots":body.render_slots,
                 "coordinate_system":"right_handed_model_metres_x_lateral_y_up_z_forward_original_ccw",
-                "source_id_base":0,"render_slot_base":0}}],
-        "buffers":[{"byteLength":bin.len()}],
-        "bufferViews":[
-            {"buffer":0,"byteOffset":0,"byteLength":uv_offset,"target":34962},
-            {"buffer":0,"byteOffset":uv_offset,"byteLength":index_offset-uv_offset,"target":34962},
-            {"buffer":0,"byteOffset":index_offset,"byteLength":bin.len()-index_offset,"target":34963}],
-        "accessors":[
-            {"bufferView":0,"componentType":5126,"count":body.positions.len(),"type":"VEC3","min":minimum,"max":maximum},
-            {"bufferView":1,"componentType":5126,"count":body.texcoords.len(),"type":"VEC2"},
-            {"bufferView":2,"componentType":5125,"count":body.indices.len(),"type":"SCALAR"}]
+                "source_id_base":0,"render_slot_base":0}}]
     });
-    let mut json = serde_json::to_vec(&doc).map_err(|e| error("serialize", e))?;
-    while json.len() % 4 != 0 {
-        json.push(b' ');
+    geometry.finish(doc)
+}
+
+/// Internal packing of already validated indexed triangle geometry. Scene and
+/// coordinate metadata belong to the caller, as does geometry admission.
+#[derive(Default)]
+pub(super) struct GlbGeometry {
+    bin: Vec<u8>,
+    views: Vec<serde_json::Value>,
+    accessors: Vec<serde_json::Value>,
+}
+
+impl GlbGeometry {
+    fn view(&mut self, offset: usize, target: u32) -> usize {
+        let index = self.views.len();
+        self.views.push(serde_json::json!({
+            "buffer":0,"byteOffset":offset,"byteLength":self.bin.len()-offset,"target":target
+        }));
+        index
     }
-    // Every BIN element is already 4-byte aligned. The admitted asset bounds
-    // limit the entire file to a small fraction of the GLB u32 length field.
-    let total =
-        u32::try_from(12 + 8 + json.len() + 8 + bin.len()).map_err(|e| error("serialize", e))?;
-    let mut glb = Vec::with_capacity(total as usize);
-    glb.extend_from_slice(b"glTF");
-    glb.extend_from_slice(&2u32.to_le_bytes());
-    glb.extend_from_slice(&total.to_le_bytes());
-    glb.extend_from_slice(&(json.len() as u32).to_le_bytes());
-    glb.extend_from_slice(b"JSON");
-    glb.extend_from_slice(&json);
-    glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-    glb.extend_from_slice(b"BIN\0");
-    glb.extend_from_slice(&bin);
-    Ok(glb)
+
+    pub(super) fn primitive(
+        &mut self,
+        positions: &[[f32; 3]],
+        texcoords: Option<&[[f32; 2]]>,
+        indices: &[u32],
+    ) -> serde_json::Value {
+        let offset = self.bin.len();
+        let mut minimum = [f32::INFINITY; 3];
+        let mut maximum = [f32::NEG_INFINITY; 3];
+        for p in positions {
+            for axis in 0..3 {
+                minimum[axis] = minimum[axis].min(p[axis]);
+                maximum[axis] = maximum[axis].max(p[axis]);
+                self.bin.extend_from_slice(&p[axis].to_le_bytes());
+            }
+        }
+        let position_view = self.view(offset, 34962);
+        let mut attributes = serde_json::json!({"POSITION":self.accessors.len()});
+        self.accessors.push(serde_json::json!({
+            "bufferView":position_view,"componentType":5126,"count":positions.len(),"type":"VEC3","min":minimum,"max":maximum
+        }));
+        if let Some(texcoords) = texcoords {
+            let offset = self.bin.len();
+            for uv in texcoords {
+                for component in uv {
+                    self.bin.extend_from_slice(&component.to_le_bytes());
+                }
+            }
+            let uv_view = self.view(offset, 34962);
+            attributes["TEXCOORD_0"] = serde_json::json!(self.accessors.len());
+            self.accessors.push(serde_json::json!({
+                "bufferView":uv_view,"componentType":5126,"count":texcoords.len(),"type":"VEC2"
+            }));
+        }
+        let offset = self.bin.len();
+        for index in indices {
+            self.bin.extend_from_slice(&index.to_le_bytes());
+        }
+        let index_view = self.view(offset, 34963);
+        let index_accessor = self.accessors.len();
+        self.accessors.push(serde_json::json!({
+            "bufferView":index_view,"componentType":5125,"count":indices.len(),"type":"SCALAR"
+        }));
+        serde_json::json!({"attributes":attributes,"indices":index_accessor,"mode":4})
+    }
+
+    pub(super) fn finish(self, mut doc: serde_json::Value) -> Result<Vec<u8>, CoreError> {
+        let Self {
+            bin,
+            views,
+            accessors,
+        } = self;
+        doc["buffers"] = serde_json::json!([{"byteLength":bin.len()}]);
+        doc["bufferViews"] = serde_json::json!(views);
+        doc["accessors"] = serde_json::json!(accessors);
+        let mut json = serde_json::to_vec(&doc).map_err(|e| error("serialize", e))?;
+        while json.len() % 4 != 0 {
+            json.push(b' ');
+        }
+        // Every BIN element is already 4-byte aligned. The admitted asset bounds
+        // limit the entire file to a small fraction of the GLB u32 length field.
+        let total = u32::try_from(12 + 8 + json.len() + 8 + bin.len())
+            .map_err(|e| error("serialize", e))?;
+        let mut glb = Vec::with_capacity(total as usize);
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&total.to_le_bytes());
+        glb.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"JSON");
+        glb.extend_from_slice(&json);
+        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"BIN\0");
+        glb.extend_from_slice(&bin);
+        Ok(glb)
+    }
+}
+
+#[cfg(feature = "motion-query")]
+pub(super) const FIXTURE_GLB_USAGE: &str = "  export-fixture-glb <work.json> --assets <root> --output <new-directory>\nStatic CPU GLB for the exact built-in CC0 authored fixture, at unit-scale rest with appearance none and no reference motion or diagnostic pose. Requires an empty timeline; explicitly save a separate Work with set_timeline clips: [] before exporting rest. Writes character.glb with nine baked indexed meshes and one rough nonmetallic double-sided neutral gray material.";
+
+#[cfg(feature = "motion-query")]
+pub(super) fn fixture_glb_capabilities(doc: &SceneDocument) -> serde_json::Value {
+    serde_json::json!({
+        "schema_version":1,"compiled":true,
+        "current_work_supported":crate::motion_query::fixture_static::admit(doc).is_ok(),
+        "profile":"nvwa-original-humanoid-v1","timeline":"empty_only","scale":1,
+        "output":"new_directory_character_glb","material":"neutral_gray","usage":FIXTURE_GLB_USAGE
+    })
+}
+
+#[cfg(feature = "motion-query")]
+pub(super) fn run_fixture_glb(args: &[String]) -> Result<(), CoreError> {
+    use crate::motion_query::fixture_static::{admit, static_geometry};
+    use serde_json::json;
+    let usage = || error("usage", FIXTURE_GLB_USAGE);
+    let work = Path::new(args.get(1).ok_or_else(usage)?);
+    let opts = option_pairs(&args[2..], &["--assets", "--output"], FIXTURE_GLB_USAGE)?;
+    let root = Path::new(opts.get("--assets").ok_or_else(usage)?);
+    let output = Path::new(opts.get("--output").ok_or_else(usage)?);
+    ensure_new_output(output)?;
+    let raw = read(work)?;
+    let doc = SceneDocument::from_json(&raw)?;
+    admit(&doc)?;
+    let bytes = read_asset(root, Path::new(&doc.profile.asset_path), 64 * 1024 * 1024)?;
+    let asset_sha = sha(&bytes);
+    let parts = static_geometry(&doc, bytes)?;
+    let mut geometry = GlbGeometry::default();
+    let mut nodes = Vec::new();
+    let mut meshes = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        let indices: Vec<u32> = part
+            .indices
+            .iter()
+            .map(|&n| u32::try_from(n))
+            .collect::<Result<_, _>>()
+            .map_err(|e| error("invalid_fixture_geometry", e))?;
+        let mut primitive = geometry.primitive(&part.positions, None, &indices);
+        primitive["material"] = json!(0);
+        nodes.push(json!({"name":part.name,"mesh":i}));
+        meshes.push(json!({"name":part.name,"primitives":[primitive]}));
+    }
+    let glb = geometry.finish(json!({
+        "asset":{"version":"2.0"}, "scene":0,
+        "scenes":[{"nodes":(0..nodes.len()).collect::<Vec<_>>()}],
+        "nodes":nodes,"meshes":meshes,
+        "materials":[{
+            "name":"Neutral gray","doubleSided":true,"alphaMode":"OPAQUE",
+            "pbrMetallicRoughness":{"baseColorFactor":[0.5,0.5,0.5,1.0],"metallicFactor":0.0,"roughnessFactor":1.0}
+        }]
+    }))?;
+    let receipt = json!({
+        "schema_version":1,"status":"exported","profile":doc.profile.id,
+        "document_revision":doc.revision,"work_sha256":sha(raw.as_bytes()),
+        "asset_sha256":{doc.profile.asset_path.clone():asset_sha},
+        "parameters":doc.character.parameters,"glb_sha256":sha(&glb),
+        "parts":parts.len(),"vertices":parts.iter().map(|p| p.positions.len()).sum::<usize>(),
+        "triangles":parts.iter().map(|p| p.indices.len()/3).sum::<usize>(),
+        "coordinate_system":"evaluated_world_metres_right_handed_y_up_original_ccw_identity_nodes",
+        "timeline":"empty","seconds":0,"material":"neutral_gray"
+    });
+    publish_glb(output, ".character.pending", "character.glb", &glb)?;
+    respond(json!({"status":"exported","output":output,"receipt":receipt}))
 }
