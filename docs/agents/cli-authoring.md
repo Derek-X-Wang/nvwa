@@ -275,3 +275,10 @@ meshes in evaluated world metres with identity nodes, a single opaque rough
 nonmetallic double-sided neutral gray material, and POSITION plus triangle
 indices. The stage, normals, UVs, textures, original materials, rig, morph
 streams and animations are excluded. Existing output directories are refused.
+On macOS and Linux, the exporter writes the complete bundle in a private
+sibling staging directory before publishing it with a no-replace directory
+rename. If interrupted before publication, the requested destination remains
+available for retry. An interrupted process can leave its private staging
+directory behind; later exports do not reclaim it. A filesystem without the
+no-replace operation returns an error. Other source build targets retain the
+prior publication protocol and remain unverified.
