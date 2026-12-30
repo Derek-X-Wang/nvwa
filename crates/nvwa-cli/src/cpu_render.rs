@@ -466,7 +466,7 @@ fn publish_fixture_glb(output: &Path, glb: &[u8]) -> Result<(), CoreError> {
     }
 }
 
-// The fixture contract is verified on macOS and Linux. Unverified source
+// The no-replace fixture protocol targets macOS and Linux. Other source
 // targets retain the prior protocol until a no-replace primitive is adopted.
 #[cfg(all(
     feature = "motion-query",
