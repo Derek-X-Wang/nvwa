@@ -329,6 +329,203 @@ fn publish_glb(output: &Path, pending_name: &str, name: &str, glb: &[u8]) -> Res
     std::fs::remove_file(pending).map_err(|e| error("file_write", e))
 }
 
+#[cfg(all(
+    feature = "motion-query",
+    any(target_os = "macos", target_os = "linux")
+))]
+struct FixtureStage {
+    root: PathBuf,
+    bundle: PathBuf,
+    destination: PathBuf,
+    owns_bundle: bool,
+    owned_file: Option<PathBuf>,
+}
+
+#[cfg(all(
+    feature = "motion-query",
+    any(target_os = "macos", target_os = "linux")
+))]
+impl FixtureStage {
+    fn new(output: &Path) -> Result<Self, CoreError> {
+        use std::os::unix::fs::DirBuilderExt;
+        let parent = output
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let name = output
+            .file_name()
+            .ok_or_else(|| error("file_create", "Missing output name"))?;
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| error("clock", e))?
+            .as_nanos();
+        // A different leading digit keeps the stage distinct even if the requested
+        // basename itself resembles a stage name, on case-insensitive volumes too.
+        let prefix = if name.as_encoded_bytes().starts_with(b".0") {
+            ".1"
+        } else {
+            ".0"
+        };
+        let root = parent.join(format!(
+            "{prefix}-nvwa-fixture-{}-{nonce}.tmp",
+            std::process::id()
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .map_err(|e| error("file_create", e))?;
+        let bundle = root.join("bundle");
+        // Joining the basename normalizes a trailing slash, which create_dir
+        // accepted on the old publication path.
+        let destination = parent.join(name);
+        Ok(Self {
+            root,
+            bundle,
+            destination,
+            owns_bundle: false,
+            owned_file: None,
+        })
+    }
+
+    fn open_pending(&mut self) -> Result<std::fs::File, CoreError> {
+        // The private outer directory hides the incomplete bundle while this
+        // inner directory retains the usual output-directory permissions (umask).
+        std::fs::create_dir(&self.bundle).map_err(|e| error("file_create", e))?;
+        self.owns_bundle = true;
+        let pending = self.bundle.join(".character.pending");
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&pending)
+            .map_err(|e| error("file_create", e))?;
+        self.owned_file = Some(pending);
+        Ok(file)
+    }
+
+    fn publish(&mut self, glb: &[u8]) -> Result<(), CoreError> {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        let mut file = self.open_pending()?;
+        file.write_all(glb)
+            .and_then(|()| file.sync_all())
+            .map_err(|e| error("file_write", e))?;
+        drop(file);
+        let complete = self.bundle.join("character.glb");
+        renameat_with(
+            CWD,
+            self.bundle.join(".character.pending"),
+            CWD,
+            &complete,
+            RenameFlags::NOREPLACE,
+        )
+        .map_err(|e| error("file_create", e))?;
+        self.owned_file = Some(complete);
+        // macOS uses RENAME_EXCL, Linux uses RENAME_NOREPLACE. Never fall
+        // back to an overwriting rename, including on unsupported filesystems.
+        renameat_with(
+            CWD,
+            &self.bundle,
+            CWD,
+            &self.destination,
+            RenameFlags::NOREPLACE,
+        )
+        .map_err(|e| error("file_create", e))?;
+        self.owns_bundle = false;
+        self.owned_file = None;
+        Ok(())
+    }
+
+    fn cleanup(self) -> std::io::Result<()> {
+        // Only entries this invocation successfully created. Never scan or
+        // remove an older staging directory, nor recursively remove contents.
+        if let Some(path) = self.owned_file {
+            std::fs::remove_file(path)?;
+        }
+        if self.owns_bundle {
+            std::fs::remove_dir(self.bundle)?;
+        }
+        std::fs::remove_dir(self.root)
+    }
+}
+
+#[cfg(all(
+    feature = "motion-query",
+    any(target_os = "macos", target_os = "linux")
+))]
+fn publish_fixture_glb(output: &Path, glb: &[u8]) -> Result<(), CoreError> {
+    let mut stage = FixtureStage::new(output)?;
+    let result = stage.publish(glb);
+    match (result, stage.cleanup()) {
+        (result, Ok(())) => result,
+        (Ok(()), Err(e)) => Err(error("file_write", e)),
+        (Err(mut original), Err(cleanup)) => {
+            original
+                .message
+                .push_str(&format!("; temporary cleanup failed: {cleanup}"));
+            Err(original)
+        }
+    }
+}
+
+// The no-replace fixture protocol targets macOS and Linux. Other source
+// targets retain the prior protocol until a no-replace primitive is adopted.
+#[cfg(all(
+    feature = "motion-query",
+    not(any(target_os = "macos", target_os = "linux"))
+))]
+fn publish_fixture_glb(output: &Path, glb: &[u8]) -> Result<(), CoreError> {
+    publish_glb(output, ".character.pending", "character.glb", glb)
+}
+
+#[cfg(all(
+    test,
+    feature = "motion-query",
+    any(target_os = "macos", target_os = "linux")
+))]
+mod fixture_publication_tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_stage_and_late_empty_destination() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!(
+            "nvwa-fixture-publication-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let output = root.join("output");
+        let mut interrupted = FixtureStage::new(&output).unwrap();
+        drop(interrupted.open_pending().unwrap());
+        let pending = interrupted.bundle.join(".character.pending");
+        assert!(pending.is_file() && !output.exists());
+
+        // Leave the first stage exactly as an interrupted process would. A
+        // retry publishes its own complete bundle without touching that stage.
+        let bytes = b"publication test payload";
+        publish_fixture_glb(&output, bytes).unwrap();
+        assert_eq!(fs::read(output.join("character.glb")).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
+        assert_eq!(fs::metadata(&pending).unwrap().len(), 0);
+        interrupted.cleanup().unwrap();
+
+        // A contender that passed the initial absence check still may not
+        // replace even an empty directory claimed before the final rename.
+        let late = root.join("late");
+        let mut contender = FixtureStage::new(&late).unwrap();
+        fs::create_dir(&late).unwrap();
+        assert_eq!(contender.publish(bytes).unwrap_err().code, "file_create");
+        contender.cleanup().unwrap();
+        assert_eq!(fs::read_dir(&late).unwrap().count(), 0);
+        fs::remove_dir(late).unwrap();
+        fs::remove_file(output.join("character.glb")).unwrap();
+        fs::remove_dir(output).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+}
+
 /// Encode the snapshot without remapping, welding, recomputing or transforming
 /// vertices. The node matrix preserves the published stage transform separately.
 fn encode_glb(body: &nvwa_runtime::StaticBodySnapshot) -> Result<Vec<u8>, CoreError> {
@@ -504,6 +701,6 @@ pub(super) fn run_fixture_glb(args: &[String]) -> Result<(), CoreError> {
         "coordinate_system":"evaluated_world_metres_right_handed_y_up_original_ccw_identity_nodes",
         "timeline":"empty","seconds":0,"material":"neutral_gray"
     });
-    publish_glb(output, ".character.pending", "character.glb", &glb)?;
+    publish_fixture_glb(output, &glb)?;
     respond(json!({"status":"exported","output":output,"receipt":receipt}))
 }
