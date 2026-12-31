@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import http from 'node:http';
+import { EventEmitter } from 'node:events';
+import { runInNewContext } from 'node:vm';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -38,11 +40,15 @@ function validRow(row) {
   return row && Number.isFinite(row.t) && Number.isFinite(row.now) && Number.isFinite(row.done) && row.done >= row.now && row.width === WIDTH && row.height === HEIGHT && row.dpr === 1 &&
     ['model', 'stage', 'ui'].every(name => {
       const r = row[name];
-      return r && ['blue', 'foreground', 'edges', 'opaque', 'mean', 'spread'].every(k => Number.isFinite(r[k])) && r.opaque >= 0.98;
+      return r && ['blue', 'foreground', 'edges', 'opaque', 'mean', 'spread', 'bandContrast'].every(k => Number.isFinite(r[k])) && r.opaque >= 0.98;
     });
 }
 function controls(row, reference) {
-  return validRow(row) && ['stage','ui'].every(name => {
+  // Floor/background is smooth horizontally. Its signed vertical mean contrast
+  // (top quarter minus bottom quarter) must remain present, not just opaque.
+  // The checked-in healthy and body-missing 1280x720 Web frames both measured
+  // about 24.44 here, with zero horizontal strong edges.
+  return validRow(row) && row.stage.bandContrast >= 12 && near(row.stage.bandContrast, reference.stage.bandContrast, 6) && ['stage','ui'].every(name => {
     const a = row[name], b = reference[name];
     return near(a.mean, b.mean, 9) && near(a.spread, b.spread, 12) && near(a.edges, b.edges, 0.025) && near(a.foreground, b.foreground, 0.06);
   });
@@ -56,7 +62,7 @@ function stableReference(rows) {
   if (!last.every(validRow)) return null;
   const ref = last[0];
   if (ref.model.blue < Math.max(0.015, ref.stage.blue + 0.012) || ref.model.foreground < ref.stage.foreground + 0.05 ||
-      ref.stage.spread < 8 || ref.stage.edges < 0.001 || ref.ui.spread < 15 || ref.ui.edges < 0.004) return null;
+      ref.stage.spread < 8 || ref.stage.bandContrast < 12 || ref.ui.spread < 15 || ref.ui.edges < 0.004) return null;
   if (!last.every(r => controls(r, ref) && near(r.model.blue, ref.model.blue, 0.015) && near(r.model.foreground, ref.model.foreground, 0.035))) return null;
   const intervals = last.slice(1).map((r,i) => r.t - last[i].t);
   if (intervals.some(dt => dt <= 0 || dt > 250)) return null;
@@ -90,7 +96,7 @@ function classify(rows, reference, recovery, events, overflow = false) {
   return { verdict: 'NO_DROPOUT_IN_SAMPLED_WINDOW', gap };
 }
 
-// Execute in the browser. All buffers remain in memory; only the six aggregate
+// Execute in the browser. All buffers remain in memory; only the seven aggregate
 // numbers per region and monotonic sample times cross CDP.
 function startSampler(maxRows) {
   const source = document.querySelector('#nvwa');
@@ -104,26 +110,31 @@ function startSampler(maxRows) {
   function pixel(data, x, y) { return (y * probe.width + x) * 4; }
   function count(data, box, reference) {
     const [x,y,w,h] = box;
-    let blue=0,foreground=0,edges=0,opaque=0,total=0,lo=255,hi=0;
+    let blue=0,foreground=0,edges=0,opaque=0,total=0,lo=255,hi=0,top=0,bottom=0;
+    const band = Math.floor(h/4);
     for (let j=y; j<y+h; j++) {
       const bg = reference(j);
       for (let i=x; i<x+w; i++) {
         const k=pixel(data,i,j), r=data[k],g=data[k+1],b=data[k+2];
         const lum=(r+g+b)/3;
         total+=lum; lo=Math.min(lo,lum); hi=Math.max(hi,lum);
+        if (j < y+band) top+=lum;
+        if (j >= y+h-band) bottom+=lum;
         opaque+=data[k+3]===255; blue+=b>r+20 && b>g+10;
         foreground+=Math.abs(r-bg[0])+Math.abs(g-bg[1])+Math.abs(b-bg[2])>48;
         if(i>x) edges+=Math.abs(r-data[k-4])+Math.abs(g-data[k-3])+Math.abs(b-data[k-2])>42;
       }
     }
     const n=w*h;
-    return {blue:blue/n,foreground:foreground/n,edges:edges/n,opaque:opaque/n,mean:total/n,spread:hi-lo};
+    return {blue:blue/n,foreground:foreground/n,edges:edges/n,opaque:opaque/n,mean:total/n,spread:hi-lo,bandContrast:(top-bottom)/(w*band)};
   }
   function sample(t) {
     if (!state.active) return;
     if (rows.length >= maxRows) { state.overflow=true; state.active=false; return; }
     try {
       const now=performance.now();
+      // A no-op/transparent source draw must not reuse the previous healthy copy.
+      ctx.clearRect(0,0,probe.width,probe.height);
       ctx.drawImage(source,0,0,probe.width,probe.height);
       const data=ctx.getImageData(0,0,probe.width,probe.height).data;
       const bg = j => {
@@ -152,7 +163,7 @@ function layoutProbe() {
   const source=document.querySelector('#nvwa');
   if(source.width!==1280 || source.height!==720 || devicePixelRatio!==1) return null;
   const c=document.createElement('canvas'); c.width=source.width;c.height=source.height;
-  const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(source,0,0);
+  const ctx=c.getContext('2d',{willReadFrequently:true});ctx.clearRect(0,0,c.width,c.height);ctx.drawImage(source,0,0);
   function rectangles(x,y,w,h) {
     const data=ctx.getImageData(x,y,w,h).data;
     const seen=new Uint8Array(w*h);
@@ -227,11 +238,15 @@ async function syntheticProbe() {
     device.queue.writeBuffer(uniform,0,new Uint32Array([present]));
     const encoder=device.createCommandEncoder();const pass=encoder.beginRenderPass({colorAttachments:[{view:target.getCurrentTexture().createView(),clearValue:[0,0,0,1],loadOp:'clear',storeOp:'store'}]});
     pass.setPipeline(pipeline);pass.setBindGroup(0,group);pass.draw(3);pass.end();device.queue.submit([encoder.finish()]);
-    await device.queue.onSubmittedWorkDone();
-    await new Promise(r=>requestAnimationFrame(r));c.drawImage(canvas,0,0);
+    // Read the current texture synchronously in the submit task. Waiting for
+    // a fence or another rAF before drawing can lose the presented texture.
+    c.clearRect(0,0,copy.width,copy.height);
+    c.drawImage(canvas,0,0);
     const sample=x=>{const a=c.getImageData(x,4,24,24).data;let blue=0,opaque=0,white=0,neutral=0;
       for(let i=0;i<a.length;i+=4){blue+=a[i+2]>a[i]+80&&a[i+2]>a[i+1]+80; opaque+=a[i+3]===255;white+=a[i]>235&&a[i+1]>235&&a[i+2]>235;neutral+=a[i]>20&&a[i]<220&&Math.abs(a[i]-a[i+1])<3&&Math.abs(a[i]-a[i+2])<3;}return{blue,opaque,white,neutral};};
     values.push([sample(4),sample(36),sample(68)]);
+    // A fence is safe only after the pixels for this iteration were read.
+    await device.queue.onSubmittedWorkDone();
   }
   const ok=values.every(([s,m,u],i)=>s.neutral===576&&s.opaque===576&&m.opaque===576&&u.opaque===576&&u.white===576&&(i===1?m.blue===0&&m.neutral===576:m.blue===576));
   device.destroy();return{ok,software,fallback:adapter.isFallbackAdapter===true||info.isFallbackAdapter===true,values};
@@ -252,15 +267,31 @@ class CDP {
 }
 async function listen(server){await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});return server.address().port;}
 function errorKind(value){const s=String(value??'').toLowerCase();return /device.?lost/.test(s)?'device_lost':/webgpu|wgpu|shader|validation/.test(s)?'gpu_validation':/network|fetch|failed to load/.test(s)?'network':'other';}
+function denyProxyConnect(socket, onReset, onFault) {
+  socket.on('error', error => {
+    if (error.code === 'ECONNRESET' || error.code === 'EPIPE') onReset();
+    else onFault();
+    socket.destroy();
+  });
+  socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+}
 let ownedChromePid;
 async function createBrowser(scratch,exportRoot) {
   const profile=await fs.mkdtemp(path.join(scratch,'chrome-'));
   let browser,cdp,server,proxy;
-  let denied=0;const errors={device_lost:0,gpu_validation:0,network:0,other:0};let warnings=0;
+  let denied=0,proxyResets=0,proxyFaults=0;
+  const deniedSockets=new Set();
+  const closeDeniedSockets=()=>{for(const socket of deniedSockets)socket.destroy();deniedSockets.clear();};
+  const errors={device_lost:0,gpu_validation:0,network:0,other:0};let warnings=0;
   const responseMap=new Map(),finished=new Set();let external=0;
   try{
     proxy=http.createServer((req,res)=>{denied++;res.writeHead(403).end();});
-    proxy.on('connect',(_req,socket)=>{denied++;socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');});
+    proxy.on('connect',(_req,socket)=>{
+      denied++;
+      deniedSockets.add(socket);
+      socket.once('close',()=>deniedSockets.delete(socket));
+      denyProxyConnect(socket,()=>{proxyResets++;},()=>{proxyFaults++;});
+    });
     const proxyPort=await listen(proxy);
     server=http.createServer(async(req,res)=>{try{
       if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405).end();return;}
@@ -316,17 +347,18 @@ async function createBrowser(scratch,exportRoot) {
       await until(async()=>{try{return await evaluate(`location.href === ${JSON.stringify(origin+route)} && document.readyState === 'complete'`);}catch(e){if(e instanceof Stop && ['CDP_ERROR','PAGE_EVALUATION_ERROR'].includes(e.message))return false;throw e;}},20000,'NAVIGATION_CONTEXT');
     }
     async function probe(){await navigate('/__probe');const info=await cdp.call('SystemInfo.getInfo');const gpu=JSON.stringify(info.gpu?.devices??[]);const result=await evaluate(`(${syntheticProbe.toString()})()`,40000);
-      requireThat(result?.ok&&(result.software||(result.fallback&&/swiftshader/i.test(gpu))),'SWIFTSHADER_READBACK_UNPROVED');log('software_probe',{swiftshader:1,positiveNegativeRecovery:result.values});
+      requireThat(result?.ok&&(result.software||(result.fallback&&/swiftshader/i.test(gpu))),'SWIFTSHADER_READBACK_UNPROVED');
+      requireThat(external===0&&proxyFaults===0,'NETWORK_BOUNDARY');log('software_probe',{swiftshader:1,positiveNegativeRecovery:result.values});
     }
     let stopped=false;
     async function stop(){
       if(stopped)return;stopped=true;
       cdp?.close();try{process.kill(-procId,'SIGTERM');}catch{}await sleep(300);try{process.kill(-procId,'SIGKILL');}catch{};ownedChromePid=undefined;
-      server.closeAllConnections();proxy.closeAllConnections();server.close();proxy.close();
-      log('browser_errors',{...errors,warnings,externalBlocked:external,proxyDenied:denied});
+      closeDeniedSockets();server.closeAllConnections();proxy.closeAllConnections();server.close();proxy.close();
+      log('browser_errors',{...errors,warnings,externalBlocked:external,proxyDenied:denied,proxyResets,proxyFaults});
     }
-    return {cdp,call,evaluate,navigate,probe,stop,origin,responseMap,finished,errors,get external(){return external;}};
-  }catch(e){cdp?.close();if(browser?.pid)try{process.kill(-browser.pid,'SIGKILL');}catch{};ownedChromePid=undefined;for(const s of [server,proxy])if(s){s.closeAllConnections();s.close();}throw e;}
+    return {cdp,call,evaluate,navigate,probe,stop,origin,responseMap,finished,errors,get external(){return external;},get proxyFaults(){return proxyFaults;}};
+  }catch(e){cdp?.close();if(browser?.pid)try{process.kill(-browser.pid,'SIGKILL');}catch{};ownedChromePid=undefined;closeDeniedSockets();for(const s of [server,proxy])if(s){s.closeAllConnections();s.close();}throw e;}
 }
 
 function inspect(cli, file, assets) {
@@ -339,7 +371,7 @@ function same(a,b){try{assert.deepStrictEqual(a,b);return true;}catch{return fal
 function evidence(work,phase){log('work_identity',{phase,revision:work.revision,torso:work.character.parameters.torso_length,identityVerified:1});}
 async function openProduct(browser){
   await browser.navigate(`/index.html?work=${WORK}`);
-  await until(async()=>{if(browser.external)throw new Stop('NONLOCAL_PAGE_REQUEST');return await browser.evaluate("document.querySelector('#boot-status')?.hidden === true && document.querySelector('#nvwa')?.width === 1280 && document.querySelector('#nvwa')?.height === 720 && devicePixelRatio === 1") && requiredRequests.every(p=>{const r=browser.responseMap.get(p);return r?.status===200&&browser.finished.has(r.id);});},65000,'STUDIO_BOOT_OR_HTTP');
+  await until(async()=>{if(browser.external||browser.proxyFaults)throw new Stop('NETWORK_BOUNDARY');return await browser.evaluate("document.querySelector('#boot-status')?.hidden === true && document.querySelector('#nvwa')?.width === 1280 && document.querySelector('#nvwa')?.height === 720 && devicePixelRatio === 1") && requiredRequests.every(p=>{const r=browser.responseMap.get(p);return r?.status===200&&browser.finished.has(r.id);});},65000,'STUDIO_BOOT_OR_HTTP');
   await browser.evaluate(`(${startSampler.toString()})(${MAX_ROWS})`);
   const sample=await stable(browser,15000);
   await browser.evaluate('window.__issue86Trace.active=false');return sample;
@@ -368,10 +400,23 @@ async function measure(browser,operation){
   const events=await operation();await sleep(10000);const result=await browser.evaluate('window.__issue86Trace.active=false;({rows:window.__issue86Trace.rows,overflow:window.__issue86Trace.overflow,error:window.__issue86Trace.error})');
   return{reference,events,...result};
 }
+function maxUnchangedModelMs(rows) {
+  let start=null, previous=null, longest=0;
+  for(const row of rows){
+    if(!validRow(row)){start=null;previous=null;continue;}
+    const identical=previous && ['blue','foreground','edges','opaque','mean','spread','bandContrast'].every(k=>row.model[k]===previous.model[k]);
+    if(!identical)start=row.t;
+    longest=Math.max(longest,row.t-start);
+    previous=row;
+  }
+  return longest;
+}
 function reportTrace(label,trace,recovery){
   const result=classify(trace.rows,trace.reference,recovery,trace.events,trace.overflow||trace.error);
-  log('trace_result',{label,...result,rows:trace.rows.length,eventTimes:trace.events,cadenceMs:trace.reference.cadence});
-  for(let i=0;i<trace.rows.length;i+=40){const rows=trace.rows.slice(i,i+40).map(r=>[r.t,r.now,r.done,r.width,r.height,r.dpr,...['model','stage','ui'].flatMap(k=>['blue','foreground','edges','opaque','mean','spread'].map(n=>Number(r[k][n].toFixed(4))))]);log('trace_counts',{label,offset:i,rows});}
+  // An unchanged numeric model may be a normally settled image or stale source;
+  // this duration is descriptive, not proof of compositor frame freshness.
+  log('trace_result',{label,...result,rows:trace.rows.length,eventTimes:trace.events,cadenceMs:trace.reference.cadence,maxUnchangedModelMs:maxUnchangedModelMs(trace.rows)});
+  for(let i=0;i<trace.rows.length;i+=40){const rows=trace.rows.slice(i,i+40).map(r=>[r.t,r.now,r.done,r.width,r.height,r.dpr,...['model','stage','ui'].flatMap(k=>['blue','foreground','edges','opaque','mean','spread','bandContrast'].map(n=>Number(r[k][n].toFixed(4))))]);log('trace_counts',{label,offset:i,rows});}
   return result;
 }
 async function replay(browser,scratch,root,cli,assets){
@@ -401,30 +446,159 @@ async function replay(browser,scratch,root,cli,assets){
   const undoTrace=await measure(browser,()=>undo(browser,layout.undo));const afterUndo=await save(browser,layout.save,scratch,cli,assets);requireThat(same(afterUndo,expected(base,4,0)),'ACTUAL_UNDO_UNPROVED');evidence(afterUndo,'undo');
   requireThat(sha(await fs.readFile(original))===WORK_SHA,'ORIGINAL_CHANGED');
   const a=reportTrace('edit',editTrace,editedStable), b=reportTrace('undo',undoTrace,reset);
-  requireThat(browser.external===0,'NONLOCAL_PAGE_REQUEST');
+  requireThat(browser.external===0&&browser.proxyFaults===0,'NETWORK_BOUNDARY');
   requireThat(Object.values(browser.errors).every(n=>n===0),'BROWSER_ERROR_OBSERVED');
   if(a.verdict==='INCONCLUSIVE'||b.verdict==='INCONCLUSIVE')throw new Stop('TRACE_INCONCLUSIVE');
   const verdict=[a,b].some(x=>x.verdict==='REPRODUCED_SOFTWARE_SAMPLED')?'REPRODUCED_SOFTWARE_SAMPLED':'NO_DROPOUT_IN_SAMPLED_WINDOW';
   log('result',{verdict,softwareOnly:1,geometryMaterialProof:0});
 }
 
-function mock(){
-  const stage={blue:0,foreground:0.01,edges:0.02,opaque:1,mean:40,spread:25},ui={blue:0,foreground:0.2,edges:0.05,opaque:1,mean:65,spread:100},model={blue:0.1,foreground:0.3,edges:0.05,opaque:1,mean:60,spread:100};
-  function row(t){return{t,now:t+0.1,done:t+0.2,width:1280,height:720,dpr:1,stage:{...stage},ui:{...ui},model:{...model,blue:t>=500?0.105:0.1}};}
+// In-memory canvas double for the actual sampler, not a browser or image file.
+// A null source represents drawImage doing nothing; the destination otherwise
+// retains the old buffer, just as in the independent review's regression.
+function mockSampleRows(frameAt, samplerSource = startSampler.toString()) {
+  const destination = new Uint8ClampedArray(320 * 180 * 4);
+  const source = {width: WIDTH, height: HEIGHT};
+  let input, callback, clock=0, clears=0;
+  const ctx = {
+    clearRect(x,y,w,h) { assert.deepEqual([x,y,w,h],[0,0,320,180]); destination.fill(0); clears++; },
+    drawImage(actual,x,y,w,h) {
+      assert.equal(actual,source);
+      assert.deepEqual([x,y,w,h],[0,0,320,180]);
+      if(input!==null) destination.set(input);
+    },
+    getImageData() { return {data:destination}; },
+  };
+  const page={};
+  runInNewContext(`(${samplerSource})(${MAX_ROWS})`, {
+    window:page, devicePixelRatio:1,
+    document:{querySelector:()=>source,createElement:()=>({getContext:()=>ctx})},
+    requestAnimationFrame:fn=>{callback=fn;}, performance:{now:()=>clock+0.1},
+  });
+  for(clock=0;clock<=12500;clock+=100){
+    input=frameAt(clock);
+    callback(clock);
+  }
+  assert.equal(page.__issue86Trace.error,false);
+  return {rows:page.__issue86Trace.rows,clears};
+}
+function mockScene(width, flatStage=false) {
+  const frame=new Uint8ClampedArray(320*180*4);
+  for(let y=0;y<180;y++) for(let x=0;x<320;x++){
+    const gray=Math.max(190,Math.min(235,Math.round(234-(y-15)*0.44)));
+    let color=[gray,gray,gray];
+    if (x>=115&&x<115+width&&y>=43&&y<101) color=[32,64,192];
+    if (x>=2&&x<40&&y>=10&&y<28) color=x%6<3?[32,32,32]:[210,210,210];
+    if (flatStage&&x>=61&&x<91&&y>=29&&y<111) color=[208,208,208];
+    frame.set([...color,255],(y*320+x)*4);
+  }
+  return frame;
+}
+async function mockProbe(probeSource = syntheticProbe.toString()) {
+  // A fence or next frame invalidates the synthetic current texture. A copy
+  // performed after either boundary cannot acquire the previously submitted pixels.
+  let current=null, written=0, copy=null;
+  const noop=()=>{};
+  const pass={setPipeline:noop,setBindGroup:noop,draw:noop,end:noop};
+  const device={
+    createShaderModule:()=>({getCompilationInfo:async()=>({messages:[]})}),
+    createRenderPipelineAsync:async()=>({getBindGroupLayout:()=>({})}),
+    createBuffer:()=>({}),createBindGroup:()=>({}),
+    createCommandEncoder:()=>({beginRenderPass:()=>pass,finish:()=>({})}),destroy:noop,
+    queue:{writeBuffer:(_buffer,_offset,data)=>{written=data[0];},submit:()=>{current=written;},
+      onSubmittedWorkDone:async()=>{current=null;}},
+  };
+  const adapter={info:{architecture:'swiftshader',isFallbackAdapter:true},requestDevice:async()=>device};
+  const webgpu={configure:noop,getCurrentTexture:()=>({createView:()=>({})})};
+  const copyCtx={
+    clearRect:()=>{copy=null;},
+    drawImage:()=>{if(current!==null)copy=current;},
+    getImageData(x,_y,w,h){
+      const data=new Uint8ClampedArray(w*h*4);
+      const color=copy===null?[0,0,0,0]:x>=64?[255,255,255,255]:x>=32&&copy===1?[0,0,255,255]:[64,64,64,255];
+      for(let i=0;i<data.length;i+=4)data.set(color,i);
+      return {data};
+    },
+  };
+  const result=await runInNewContext(`(${probeSource})()`,{
+    navigator:{gpu:{requestAdapter:async()=>adapter,getPreferredCanvasFormat:()=> 'bgra8unorm'}},
+    document:{body:{append:noop},createElement:()=>({getContext:type=>type==='webgpu'?webgpu:copyCtx})},
+    GPUBufferUsage:{UNIFORM:1,COPY_DST:2},
+    requestAnimationFrame:fn=>{current=null;fn();},
+  });
+  return result;
+}
+async function mock(){
+  // Numeric-only fixtures measured off the historical committed healthy and
+  // body-missing frames; no images loaded or generated by this test.
+  const stage={blue:0,foreground:0,edges:0,opaque:1,mean:207.8,spread:33.33333,bandContrast:24.44056};
+  const ui={blue:0.16228,foreground:0.3231,edges:0.23246,opaque:1,mean:44.31238,spread:235.33333,bandContrast:-25.91886};
+  const model={blue:0.13171,foreground:0.21448,edges:0.09466,opaque:1,mean:193.6064,spread:235.33333,bandContrast:35.15646};
+  const missingModel={blue:0,foreground:0,edges:0,opaque:1,mean:208.87307,spread:36.33333,bandContrast:24.93021};
+  function row(t){return{t,now:t+0.1,done:t+0.2,width:1280,height:720,dpr:1,stage:{...stage},ui:{...ui},model:{...model,blue:t>=500?0.13671:0.13171}};}
   const rows=Array.from({length:601},(_,i)=>row(i*20)),ref=stableReference(rows.slice(0,10)),events={down:300,up:400,returned:420};assert.ok(ref);
   assert.equal(classify(rows,ref,ref,events).verdict,'NO_DROPOUT_IN_SAMPLED_WINDOW');
   const stale=rows.map(r=>({...r,model:{...model}}));assert.equal(classify(stale,ref,ref,events).reason,'STALE_OR_UNCHANGED_READBACK');
-  const drop=structuredClone(rows);drop[25].model={...stage};drop[26].model={...stage};assert.equal(classify(drop,ref,ref,events).verdict,'REPRODUCED_SOFTWARE_SAMPLED');
+  assert.equal(maxUnchangedModelMs(stale),12000);
+  const drop=structuredClone(rows);drop[25].model={...missingModel};drop[26].model={...missingModel};assert.equal(classify(drop,ref,ref,events).verdict,'REPRODUCED_SOFTWARE_SAMPLED');
   const controlsLost=structuredClone(drop);controlsLost[25].ui.opaque=0;assert.equal(classify(controlsLost,ref,ref,events).verdict,'INCONCLUSIVE');
+  const stageLost=structuredClone(drop);stageLost[25].stage.bandContrast=0;assert.equal(classify(stageLost,ref,ref,events).reason,'CONTROL_OR_READBACK');
   const gap=drop.filter(r=>r.t<400||r.t>800);assert.equal(classify(gap,ref,ref,events).reason,'FRAME_GAP');
-  const noRecovery=structuredClone(rows);for(const r of noRecovery.filter(r=>r.t>=500))r.model={...stage};assert.equal(classify(noRecovery,ref,ref,events).reason,'RECOVERY_UNPROVED');
+  const noRecovery=structuredClone(rows);for(const r of noRecovery.filter(r=>r.t>=500))r.model={...missingModel};assert.equal(classify(noRecovery,ref,ref,events).reason,'RECOVERY_UNPROVED');
   const resize=structuredClone(rows);resize[35].width=1279;assert.equal(classify(resize,ref,ref,events).verdict,'INCONCLUSIVE');
-  const weak=rows.slice(0,10).map(r=>({...r,model:{...stage}}));assert.equal(stableReference(weak),null);
+  const weak=rows.slice(0,10).map(r=>({...r,model:{...missingModel}}));assert.equal(stableReference(weak),null);
+  assert.equal(stableReference(rows.slice(0,10).map(r=>({...r,stage:{...stage,bandContrast:0}}))),null);
   assert.equal(classify(rows,ref,ref,null).verdict,'INCONCLUSIVE');assert.equal(classify(rows,ref,ref,events,true).verdict,'INCONCLUSIVE');
-  log('mock_classifier',{controls:10,passed:10,actualBrowser:0});
+
+  const initial=mockScene(30),edited=mockScene(32),bodyMissing=mockScene(0),flat=mockScene(32,true);
+  const opaqueBlank=new Uint8ClampedArray(320*180*4).fill(208);
+  for(let i=3;i<opaqueBlank.length;i+=4)opaqueBlank[i]=255;
+  const realEvents={down:1200,up:1300,returned:1320};
+  const normal=t=>t<1300?initial:edited;
+  const observed=mockSampleRows(normal),actualRef=stableReference(observed.rows.slice(0,10));
+  assert.ok(actualRef);assert.equal(observed.clears,observed.rows.length);
+  assert.equal(classify(observed.rows,actualRef,actualRef,realEvents).verdict,'NO_DROPOUT_IN_SAMPLED_WINDOW');
+  const noOp=t=>t>=1400&&t<4400?null:normal(t);
+  const cleared=mockSampleRows(noOp);
+  assert.equal(cleared.clears,cleared.rows.length);
+  assert.equal(cleared.rows[14].model.opaque,0);
+  assert.equal(classify(cleared.rows,actualRef,actualRef,realEvents).reason,'CONTROL_OR_READBACK');
+  // Negative control: omit the production clear. The actual sampler then
+  // reproduces the false no-dropout on this very same 3-second no-op draw.
+  const oldSampler=startSampler.toString().replace('ctx.clearRect(0,0,probe.width,probe.height);','');
+  assert.notEqual(oldSampler,startSampler.toString());
+  const staleCopy=mockSampleRows(noOp,oldSampler);
+  assert.equal(staleCopy.clears,0);
+  assert.equal(classify(staleCopy.rows,actualRef,actualRef,realEvents).verdict,'NO_DROPOUT_IN_SAMPLED_WINDOW');
+  const opaqueLost=mockSampleRows(t=>t>=1400&&t<4400?opaqueBlank:normal(t));
+  assert.equal(opaqueLost.rows[14].stage.opaque,1);
+  assert.equal(classify(opaqueLost.rows,actualRef,actualRef,realEvents).reason,'CONTROL_OR_READBACK');
+  const flatControl=mockSampleRows(t=>t===1500?flat:normal(t));
+  assert.equal(classify(flatControl.rows,actualRef,actualRef,realEvents).reason,'CONTROL_OR_READBACK');
+  const bodyOnly=mockSampleRows(t=>t===1500||t===1600?bodyMissing:normal(t));
+  assert.equal(classify(bodyOnly.rows,actualRef,actualRef,realEvents).verdict,'REPRODUCED_SOFTWARE_SAMPLED');
+
+  const goodProbe=await mockProbe();assert.equal(goodProbe.ok,true);
+  assert.deepEqual(Array.from(goodProbe.values,v=>v[1].blue),[576,0,576]);
+  const lateProbe=syntheticProbe.toString().replace('c.clearRect(0,0,copy.width,copy.height);','await device.queue.onSubmittedWorkDone(); c.clearRect(0,0,copy.width,copy.height);');
+  assert.notEqual(lateProbe,syntheticProbe.toString());
+  assert.equal((await mockProbe(lateProbe)).ok,false);
+  let resets=0,faults=0;
+  for(const code of ['ECONNRESET','EPIPE','EUNEXPECTED']){
+    const socket=new EventEmitter();let answer='',destroyed=false;
+    socket.end=value=>{answer=value;};socket.destroy=()=>{destroyed=true;};
+    denyProxyConnect(socket,()=>{resets++;},()=>{faults++;});
+    assert.equal(answer,'HTTP/1.1 403 Forbidden\r\n\r\n');
+    socket.emit('error',{code});assert.equal(destroyed,true);
+  }
+  assert.equal(resets,2);assert.equal(faults,1);
+  log('mock_classifier',{controls:13,passed:13,actualBrowser:0});
+  log('mock_sampler',{healthy:1,noOpCleared:1,noClearFalseNegativeReproduced:1,opaqueBlankRejected:1,stageOnlyLossRejected:1,bodyOnlyReproduced:1});
+  log('mock_probe',{sameTaskPositiveClearRecovery:1,fenceBeforeCopyRejected:1});
+  log('mock_proxy',{expectedResets:resets,unexpectedFaults:faults,allDenied:3,actualSockets:0});
 }
 let browser;
-async function main(){const [mode,scratch,root,cli,assets]=process.argv.slice(2);if(mode==='mock'){mock();return;}
+async function main(){const [mode,scratch,root,cli,assets]=process.argv.slice(2);if(mode==='mock'){await mock();return;}
   requireThat(process.platform==='linux'&&process.arch==='x64'&&typeof WebSocket==='function'&&['probe','replay'].includes(mode),'RUNNER_OR_MODE');
   browser=await createBrowser(await fs.realpath(scratch),root?await fs.realpath(root):null);
   try{await browser.probe();if(mode==='replay')await replay(browser,scratch,root,cli,assets);}finally{await browser.stop();browser=undefined;}

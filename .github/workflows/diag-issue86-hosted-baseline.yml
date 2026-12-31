@@ -33,7 +33,7 @@ jobs:
           ref: ${{ github.sha }}
           path: driver
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Checkout untouched source to compile
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -46,6 +46,7 @@ jobs:
         timeout-minutes: 42
         env:
           DRIVER_SHA: ${{ github.sha }}
+          PREVIOUS_DRIVER_SHA: 01cb2f7fc1c74740a85f9e1bc241953abd675477
           SOURCE_SHA: 7c5a78bf91db913700a404cdd5f3550d717c6f6a
           SOURCE_TREE: 0452986e6839a474c3ab63a06cd03db20036b4ce
           CARGO_BUILD_JOBS: '2'
@@ -67,6 +68,7 @@ jobs:
           s = Path(sys.argv[1]).read_text(errors='replace').lower()
           groups = {
               'digest_or_archive': ('tool_digest', 'tool_archive', 'tool_binary', 'tool_arch'),
+              'rustup': ('notselfinstalled', 'rustup is not installed', 'self-update', 'toolchain install failed'),
               'dependency': ('failed to download', 'failed to get', 'no matching package', 'offline mode'),
               'disk': ('no space left', 'disk quota'),
               'memory_or_killed': ('out of memory', 'sigkill', 'signal: 9', 'killed'),
@@ -84,8 +86,10 @@ jobs:
           test "$(uname -s)" = Linux
           test "$(uname -m)" = x86_64
           test "$(git -C "$driver" rev-parse HEAD)" = "$DRIVER_SHA"
-          test "$(git -C "$driver" rev-parse HEAD^)" = "$SOURCE_SHA"
-          test "$(git -C "$driver" diff --name-status HEAD^ HEAD)" = "$(printf 'A\t.github/diagnostics/issue86-hosted-baseline.mjs\nA\t.github/workflows/diag-issue86-hosted-baseline.yml')"
+          test "$(git -C "$driver" rev-list --parents -n 1 HEAD)" = "$DRIVER_SHA $PREVIOUS_DRIVER_SHA"
+          test "$(git -C "$driver" rev-list --parents -n 1 HEAD^)" = "$PREVIOUS_DRIVER_SHA $SOURCE_SHA"
+          test "$(git -C "$driver" diff --name-status HEAD^ HEAD)" = "$(printf 'M\t.github/diagnostics/issue86-hosted-baseline.mjs\nM\t.github/workflows/diag-issue86-hosted-baseline.yml')"
+          test "$(git -C "$driver" diff --name-status "$SOURCE_SHA" HEAD)" = "$(printf 'A\t.github/diagnostics/issue86-hosted-baseline.mjs\nA\t.github/workflows/diag-issue86-hosted-baseline.yml')"
           test "$(git -C "$source" rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C "$source" rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
           test -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)"
@@ -127,7 +131,7 @@ jobs:
           phase=tools
           SECONDS=0
           timeout --kill-after=10s 360s "${clean_env[@]}" bash -euo pipefail -c '
-            rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
+            rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown --no-self-update
             case "$(rustc --version)" in "rustc 1.95.0 "*) ;; *) exit 1;; esac
             cargo fetch --locked --target wasm32-unknown-unknown --target x86_64-unknown-linux-gnu
             name=wasm-bindgen-0.2.129-x86_64-unknown-linux-musl
