@@ -43,6 +43,37 @@ pub fn validate_export_work(doc: &SceneDocument) -> Result<(), String> {
     Ok(())
 }
 
+/// Narrow opt-in admission for exact-time body-reference rendering on an
+/// already-valid built-in B1 V2 reference-motion Work. Never clamps time.
+pub fn validate_reference_motion_body_reference_work(
+    doc: &SceneDocument,
+    seconds: f32,
+) -> Result<(), String> {
+    doc.validate().map_err(|e| e.to_string())?;
+    if doc.profile != nvwa_core::CharacterProfile::b1_character()
+        || doc.reference_motion.is_none()
+        || doc.character.appearance != nvwa_core::CharacterAppearance::None
+    {
+        return Err("Sampled CPU body-reference export requires the built-in B1 V2 profile with a saved reference motion and appearance none".into());
+    }
+    if !seconds.is_finite() {
+        return Err("Sample time must be finite".into());
+    }
+    let motion = doc
+        .reference_motion
+        .as_ref()
+        .expect("checked reference motion");
+    if !(0.0..=motion.duration_seconds).contains(&seconds) {
+        return Err(format!(
+            "Sample time must be within 0..={} seconds",
+            motion.duration_seconds
+        ));
+    }
+    doc.reference_pose_at(seconds).map_err(|e| e.to_string())?;
+    crate::stage::camera_geometry(&doc.stage.camera, doc.character.scale)?;
+    Ok(())
+}
+
 fn headless_app(bytes: BTreeMap<String, Vec<u8>>) -> App {
     let dir = Dir::default();
     for (path, bytes) in bytes {
@@ -86,7 +117,7 @@ pub fn render_silhouette(
     width: u32,
     height: u32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, false, false)
+    render_inner(doc, bytes, width, height, false, false, None)
 }
 
 /// Opt-in Level 1 surface for the static CPU silhouette. The fitted and
@@ -97,7 +128,7 @@ pub fn render_silhouette_level1(
     width: u32,
     height: u32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, false, true)
+    render_inner(doc, bytes, width, height, false, true, None)
 }
 
 /// Render the same fitted and posed B1 body as the published frame, restoring
@@ -109,7 +140,7 @@ pub fn render_body_reference(
     width: u32,
     height: u32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, true, false)
+    render_inner(doc, bytes, width, height, true, false, None)
 }
 
 /// Opt-in Level 1 static full-body reference image; no mesh export.
@@ -119,7 +150,30 @@ pub fn render_body_reference_level1(
     width: u32,
     height: u32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, true, true)
+    render_inner(doc, bytes, width, height, true, true, None)
+}
+
+/// Render one exact paused sample of an already-valid built-in B1 V2
+/// reference-motion Work through the existing production rig/skin evaluator.
+pub fn render_body_reference_at(
+    doc: &SceneDocument,
+    bytes: BTreeMap<String, Vec<u8>>,
+    width: u32,
+    height: u32,
+    seconds: f32,
+) -> Result<CpuImage, String> {
+    render_inner(doc, bytes, width, height, true, false, Some(seconds))
+}
+
+/// Opt-in Level 1 body-reference render at one exact B1 V2 reference-motion time.
+pub fn render_body_reference_level1_at(
+    doc: &SceneDocument,
+    bytes: BTreeMap<String, Vec<u8>>,
+    width: u32,
+    height: u32,
+    seconds: f32,
+) -> Result<CpuImage, String> {
+    render_inner(doc, bytes, width, height, true, true, Some(seconds))
 }
 
 fn level1_body(
@@ -238,6 +292,35 @@ fn static_frame<'a>(
     let frame = published_cpu_frame_with_body_topology(app.world(), full_body)?;
     if frame.doc != doc || frame.sample.position != 0.0 || !frame.sample.clip_id.is_empty() {
         return Err("Published CPU frame differs from requested Work/static pose".into());
+    }
+    Ok(frame)
+}
+
+fn sampled_reference_frame<'a>(
+    app: &'a App,
+    doc: &SceneDocument,
+    seconds: f32,
+    full_body: bool,
+) -> Result<PublishedCpuFrame<'a>, String> {
+    let playback = app.world().resource::<Playback>();
+    if let Some(error) = &playback.error {
+        return Err(error.clone());
+    }
+    if playback.playing || playback.seek_request.is_some() || playback.position_seconds != seconds {
+        return Err(format!(
+            "Published CPU frame did not reach paused sample time {seconds}s"
+        ));
+    }
+    let expected_pose = doc.reference_pose_at(seconds).map_err(|e| e.to_string())?;
+    let frame = published_cpu_frame_with_body_topology(app.world(), full_body)?;
+    if frame.doc != doc
+        || frame.sample.clip_id != nvwa_core::reference_motion::REFERENCE_CLIP_ID
+        || frame.sample.position != seconds
+        || frame.sample.source != seconds
+        || !frame.sample.diagnostic.is_empty()
+        || frame.sample.reference_pose.as_ref() != Some(&expected_pose)
+    {
+        return Err("Published CPU frame differs from requested reference-motion sample".into());
     }
     Ok(frame)
 }
@@ -382,8 +465,16 @@ fn render_inner(
     height: u32,
     body_reference: bool,
     level1: bool,
+    sample_seconds: Option<f32>,
 ) -> Result<CpuImage, String> {
-    validate_export_work(doc)?;
+    if let Some(seconds) = sample_seconds {
+        if !body_reference {
+            return Err("Sampled reference-motion export supports body-reference mode only".into());
+        }
+        validate_reference_motion_body_reference_work(doc, seconds)?;
+    } else {
+        validate_export_work(doc)?;
+    }
     if !(64..=2048).contains(&width) || !(64..=2048).contains(&height) {
         return Err("CPU export dimensions must each be 64..=2048".into());
     }
@@ -396,8 +487,17 @@ fn render_inner(
         width as f32 / height as f32,
         near,
     );
-    let app = prepare_static_app(doc, bytes)?;
-    let frame = static_frame(&app, doc, body_reference || level1)?;
+    let mut app = prepare_static_app(doc, bytes)?;
+    let frame = if let Some(seconds) = sample_seconds {
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::ZERO,
+        ));
+        app.world_mut().resource_mut::<Playback>().seek_request = Some(seconds);
+        app.update();
+        sampled_reference_frame(&app, doc, seconds, body_reference || level1)?
+    } else {
+        static_frame(&app, doc, body_reference || level1)?
+    };
     let mut raster = Raster::new(width, height);
     let mut geometry_bytes = Vec::new();
     let mut parts = Vec::new();
@@ -665,5 +765,62 @@ mod tests {
             p.get_clip_from_view(),
             Mat4::perspective_infinite_reverse_rh(p.fov, p.aspect_ratio, p.near)
         );
+    }
+
+    #[test]
+    fn reference_motion_validation_is_narrow_to_v2_in_range_and_no_clamping() {
+        let mut v2 =
+            SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character()).unwrap();
+        // Default V2 authored rehearsal clip is rejected by both static and sampled validators.
+        assert!(validate_export_work(&v2).is_err());
+        assert!(validate_reference_motion_body_reference_work(&v2, 0.0).is_err());
+        // Static empty-timeline V2 is accepted by static validator and rejected by sampled validator.
+        v2.timeline.clear();
+        assert!(validate_export_work(&v2).is_ok());
+        assert!(validate_reference_motion_body_reference_work(&v2, 0.0).is_err());
+        // Saved bilateral reference motion on V2 is accepted strictly within 0..=duration.
+        let motion: nvwa_core::reference_motion::ReferenceMotion =
+            serde_json::from_value(serde_json::json!({
+                "duration_seconds": 3.0,
+                "rotations": {
+                    "thigh_l": {"axis": [1, 0, 0], "keys": [{"seconds": 0, "degrees": 0}, {"seconds": 3, "degrees": -85}]},
+                    "thigh_r": {"axis": [1, 0, 0], "keys": [{"seconds": 0, "degrees": 0}, {"seconds": 3, "degrees": -85}]},
+                    "calf_l": {"axis": [1, 0, 0], "keys": [{"seconds": 0, "degrees": 0}, {"seconds": 3, "degrees": 85}]},
+                    "calf_r": {"axis": [1, 0, 0], "keys": [{"seconds": 0, "degrees": 0}, {"seconds": 3, "degrees": 85}]}
+                },
+                "pelvis_offsets": [
+                    {"seconds": 0, "offset_metres": [0, 0, 0]},
+                    {"seconds": 3, "offset_metres": [0, 0, 0]}
+                ]
+            }))
+            .unwrap();
+        let mut editor = nvwa_core::Editor::new(v2).unwrap();
+        editor
+            .apply(nvwa_core::CommandEnvelope {
+                command_id: "ref-motion".into(),
+                expected_revision: 0,
+                command: nvwa_core::Command::SetReferenceMotion { motion },
+            })
+            .unwrap();
+        let mut ref_doc = editor.document().clone();
+        assert!(validate_export_work(&ref_doc).is_err());
+        for t in [0.0, 1.5, 3.0] {
+            assert!(validate_reference_motion_body_reference_work(&ref_doc, t).is_ok());
+        }
+        for bad in [-0.001, 3.001, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(validate_reference_motion_body_reference_work(&ref_doc, bad).is_err());
+        }
+        ref_doc.character.appearance =
+            nvwa_core::CharacterAppearance::b1_cc0_for(&ref_doc.profile.backend, true, true, true)
+                .unwrap();
+        assert!(validate_reference_motion_body_reference_work(&ref_doc, 1.5).is_err());
+        // Static V5 and V15 profiles stay outside sampled reference-motion export.
+        let waist =
+            SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character_waist()).unwrap();
+        assert!(validate_reference_motion_body_reference_work(&waist, 0.0).is_err());
+        let belly =
+            SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character_belly_shape())
+                .unwrap();
+        assert!(validate_reference_motion_body_reference_work(&belly, 0.0).is_err());
     }
 }
