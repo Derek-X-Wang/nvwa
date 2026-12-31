@@ -1,0 +1,202 @@
+name: Diagnostic Issue 86 hosted numeric baseline (one shot)
+
+on:
+  push:
+    branches: [diag/issue86-hosted-baseline-20261231]
+    paths: [.github/workflows/diag-issue86-hosted-baseline.yml]
+
+permissions:
+  contents: read
+concurrency:
+  group: diag-issue86-hosted-baseline-20261231
+  cancel-in-progress: false
+
+jobs:
+  ubuntu-software-webgpu:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'Derek-X-Wang/nvwa' &&
+      github.ref == 'refs/heads/diag/issue86-hosted-baseline-20261231' &&
+      github.actor == 'Derek-X-Wang' &&
+      github.event.created == true &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.event.forced == false &&
+      github.run_attempt == 1
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout reviewed diagnostic source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: driver
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Checkout untouched source to compile
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7c5a78bf91db913700a404cdd5f3550d717c6f6a
+          path: baseline
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Run one bounded ephemeral numeric experiment
+        shell: bash
+        timeout-minutes: 42
+        env:
+          DRIVER_SHA: ${{ github.sha }}
+          SOURCE_SHA: 7c5a78bf91db913700a404cdd5f3550d717c6f6a
+          SOURCE_TREE: 0452986e6839a474c3ab63a06cd03db20036b4ce
+          CARGO_BUILD_JOBS: '2'
+          CARGO_INCREMENTAL: '0'
+          CARGO_TERM_COLOR: never
+          RUSTUP_TOOLCHAIN: 1.95.0
+        run: |
+          set -euo pipefail
+          umask 077
+          phase=identity
+          fail_phase() {
+            rc=$?
+            printf 'RESULT=INCONCLUSIVE phase=%s exit=%s\n' "$phase" "$rc"
+            if [[ -n "${scratch:-}" && -f "$scratch/$phase.log" ]]; then
+              # Fixed categories only; never print the private tool/build transcript.
+              python3 -B - "$scratch/$phase.log" <<'PY'
+          import sys
+          from pathlib import Path
+          s = Path(sys.argv[1]).read_text(errors='replace').lower()
+          groups = {
+              'digest_or_archive': ('tool_digest', 'tool_archive', 'tool_binary', 'tool_arch'),
+              'dependency': ('failed to download', 'failed to get', 'no matching package', 'offline mode'),
+              'disk': ('no space left', 'disk quota'),
+              'memory_or_killed': ('out of memory', 'sigkill', 'signal: 9', 'killed'),
+              'link_or_compile': ('could not compile', 'linking with', 'linker', 'failed to run custom build'),
+              'bindgen': ('wasm-bindgen',),
+          }
+          print('FAILURE_CATEGORY_COUNTS ' + ' '.join(f'{name}={sum(s.count(k) for k in keys)}' for name, keys in groups.items()))
+          PY
+            fi
+            exit "$rc"
+          }
+          trap fail_phase ERR
+          driver="$GITHUB_WORKSPACE/driver"
+          source="$GITHUB_WORKSPACE/baseline"
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          test "$(git -C "$driver" rev-parse HEAD)" = "$DRIVER_SHA"
+          test "$(git -C "$driver" rev-parse HEAD^)" = "$SOURCE_SHA"
+          test "$(git -C "$driver" diff --name-status HEAD^ HEAD)" = "$(printf 'A\t.github/diagnostics/issue86-hosted-baseline.mjs\nA\t.github/workflows/diag-issue86-hosted-baseline.yml')"
+          test "$(git -C "$source" rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C "$source" rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)"
+          cd "$source"
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import hashlib
+          pins = {
+              'Cargo.lock': '11baf8672e5ff305459e2ba0a2d0af52c19c49425e4a707b7603a927489a5fc1',
+              'Cargo.toml': '4200872e84947e204da73563a1a681deb04496755320a22c00c63011b791ab37',
+              'rust-toolchain.toml': 'f131eefe0e750faaa70183a0cd98184b93e932f00ca3aa4740661c63e7bf53a7',
+              'scripts/build-web.sh': 'e31e09a699672f4ebb674d532a2e6a35b63d71ecb6e3c027fdbfa2c6e2152e53',
+              'web/index.html': 'a03b7e9e7ae602967f3cd311c82ae56fc75ac00badbeadaa47a75cf3e96df382',
+              'examples/b1-appearance.nvwa.json': '54f177496d26c3384acaff9ca270b6f7385d79564e1b9da53758aa7b92b16a2e',
+          }
+          for name, expected in pins.items():
+              if hashlib.sha256(Path(name).read_bytes()).hexdigest() != expected:
+                  raise SystemExit('PIN_MISMATCH')
+          print('INPUT_PINS=6')
+          PY
+          scratch="$(mktemp -d "$RUNNER_TEMP/issue86-hosted.XXXXXXXX")"
+          # The checkout is owned by this job, and dist/web did not exist before it.
+          test ! -e "$source/dist/web"
+          trap 'rm -rf -- "$scratch" "$source/dist/web"' EXIT
+          export CARGO_HOME="$scratch/cargo" CARGO_TARGET_DIR="$scratch/target" TMPDIR="$scratch/tmp"
+          mkdir -p "$CARGO_HOME" "$CARGO_TARGET_DIR" "$TMPDIR" "$scratch/home"
+          # Restrict subprocess environment to runner tool paths and scratch-local data.
+          # Use the existing ephemeral runner Rustup directory, never a credential store.
+          clean_env=(env -i "PATH=$PATH" "HOME=$scratch/home" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}"
+            "CARGO_HOME=$CARGO_HOME" "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" "TMPDIR=$TMPDIR"
+            LANG=C.UTF-8 RUSTUP_TOOLCHAIN=1.95.0 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
+            CARGO_TERM_COLOR=never RAYON_NUM_THREADS=2 GIT_CONFIG_NOSYSTEM=1
+            GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0)
+          # No raw build, compiler, download or Chrome output is sent to Actions logs.
+          phase=probe
+          SECONDS=0
+          timeout --kill-after=10s 120s "${clean_env[@]}" node "$driver/.github/diagnostics/issue86-hosted-baseline.mjs" probe "$scratch"
+          printf 'PROBE_SECONDS=%s\n' "$SECONDS"
+          phase=tools
+          SECONDS=0
+          timeout --kill-after=10s 360s "${clean_env[@]}" bash -euo pipefail -c '
+            rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
+            case "$(rustc --version)" in "rustc 1.95.0 "*) ;; *) exit 1;; esac
+            cargo fetch --locked --target wasm32-unknown-unknown --target x86_64-unknown-linux-gnu
+            name=wasm-bindgen-0.2.129-x86_64-unknown-linux-musl
+            curl --fail --silent --show-error --location --proto "=https" --proto-redir "=https" --max-time 90 --max-filesize 11695824 \
+              "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.129/$name.tar.gz" -o "$1/tool.tar.gz"
+            python3 -B - "$1" <<"PY"
+          import hashlib, os, sys, tarfile
+          from pathlib import Path, PurePosixPath
+          root = Path(sys.argv[1])
+          archive = root / "tool.tar.gz"
+          if archive.stat().st_size != 11695824 or hashlib.sha256(archive.read_bytes()).hexdigest() != "82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e":
+              raise SystemExit("TOOL_DIGEST")
+          prefix = "wasm-bindgen-0.2.129-x86_64-unknown-linux-musl"
+          with tarfile.open(archive) as tar:
+              members = tar.getmembers()
+              names = set()
+              for member in members:
+                  path = PurePosixPath(member.name)
+                  if not path.parts or path.is_absolute() or ".." in path.parts or path.parts[0] != prefix or member.name in names or not (member.isfile() or member.isdir()):
+                      raise SystemExit("TOOL_ARCHIVE_SHAPE")
+                  names.add(member.name)
+              binary = tar.getmember(prefix + "/wasm-bindgen")
+              if not binary.isfile() or not 0 < binary.size <= 64 * 1024 * 1024:
+                  raise SystemExit("TOOL_BINARY_SHAPE")
+              content = tar.extractfile(binary).read()
+              if content[:4] != b"\x7fELF" or content[4:6] != b"\x02\x01" or content[18:20] != b"\x3e\x00":
+                  raise SystemExit("TOOL_ARCH")
+              target = root / "wasm-bindgen"
+              target.write_bytes(content)
+              os.chmod(target, 0o700)
+          PY
+            test "$("$1/wasm-bindgen" --version)" = "wasm-bindgen 0.2.129"
+          ' _ "$scratch" >"$scratch/tools.log" 2>&1
+          printf 'TOOLS_SECONDS=%s TOOL_VERIFIED=1\n' "$SECONDS"
+          phase=build
+          SECONDS=0
+          export CARGO_NET_OFFLINE=true NVWA_WASM_BINDGEN="$scratch/wasm-bindgen" NVWA_WEB_EXPORT="$scratch/export"
+          # Exact release profile for Studio. The small default-feature CLI is only a document inspector.
+          timeout --kill-after=15s 1560s "${clean_env[@]}" CARGO_NET_OFFLINE=true "NVWA_WASM_BINDGEN=$NVWA_WASM_BINDGEN" "NVWA_WEB_EXPORT=$NVWA_WEB_EXPORT" bash -euo pipefail -c '
+            bash scripts/build-web.sh release
+            CARGO_PROFILE_DEV_DEBUG=0 cargo build -p nvwa-cli --locked --offline
+          ' >"$scratch/build.log" 2>&1
+          printf 'BUILD_SECONDS=%s\n' "$SECONDS"
+          phase=export
+          test -z "$(git status --porcelain --untracked-files=no)"
+          python3 -B - "$scratch/export" <<'PY'
+          from pathlib import Path
+          import hashlib, json, subprocess, sys
+          root = Path(sys.argv[1])
+          sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+          receipt = json.loads((root / 'build-receipt.json').read_text())
+          tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', 'Cargo.toml', 'Cargo.lock', 'crates', 'vendor', 'assets', 'scripts', 'web'])
+          expected = [Path(p.decode()) for p in tracked.split(b'\0') if p and b'__pycache__' not in p.split(b'/')]
+          if receipt['source_sha256'] != {str(p): sha(p) for p in sorted(expected)}:
+              raise SystemExit('RECEIPT_SOURCE_MISMATCH')
+          if receipt['wasm_sha256'] != sha(root / 'nvwa_studio_bg.wasm'):
+              raise SystemExit('RECEIPT_WASM_MISMATCH')
+          if sha(root / 'works/b1-appearance.nvwa.json') != '54f177496d26c3384acaff9ca270b6f7385d79564e1b9da53758aa7b92b16a2e':
+              raise SystemExit('WORK_MISMATCH')
+          if sha(root / 'index.html') != sha(Path('web/index.html')) or not (root / 'nvwa_studio_bg.wasm').read_bytes().startswith(b'\x00asm\x01\x00\x00\x00') or not (root / 'nvwa_studio.js').stat().st_size:
+              raise SystemExit('EXPORT_MISMATCH')
+          for p in root.rglob('*'):
+              if p.is_symlink() or not (p.is_file() or p.is_dir()) or any(part.startswith('.') for part in p.relative_to(root).parts):
+                  raise SystemExit('EXPORT_FILE_TYPE')
+          print('EXPORT_VERIFIED=1 SOURCE_INPUTS=' + str(len(expected)))
+          PY
+          phase=replay
+          SECONDS=0
+          timeout --kill-after=10s 360s "${clean_env[@]}" node "$driver/.github/diagnostics/issue86-hosted-baseline.mjs" replay "$scratch" "$scratch/export" "$CARGO_TARGET_DIR/debug/nvwa-cli" "$source/assets"
+          printf 'REPLAY_SECONDS=%s\n' "$SECONDS"
+          phase=complete
+          printf 'HOSTED_SOFTWARE_SCOPE_ONLY=1 GEOMETRY_MATERIAL_CORRELATION_PROVED=0\n'
