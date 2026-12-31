@@ -3966,7 +3966,7 @@ mod tests {
         let actual = adjust_helpers_to_morphs(morphs, targets_arc, base).unwrap();
         let targets = targets_arc.read().unwrap();
         let accumulate = |order: &[(&'static str, f32)]| -> Vec<[u32; 3]> {
-            let mut helpers = base.clone();
+            let mut helpers = base.to_vec();
             for &(name, weight) in order {
                 let target = targets.get(name).unwrap();
                 for TargetDelta { vertex, offset } in &target.deltas {
@@ -3978,8 +3978,10 @@ mod tests {
                 .map(|p| p.to_array().map(f32::to_bits))
                 .collect()
         };
-        let mut entries: Vec<(&'static str, f32)> =
-            morphs.iter().map(|(&name, &weight)| (name, weight)).collect();
+        let mut entries: Vec<(&'static str, f32)> = morphs
+            .iter()
+            .map(|(&name, &weight)| (name, weight))
+            .collect();
         entries.sort_unstable_by_key(|&(name, _)| name);
         let sorted = accumulate(&entries);
         entries.reverse();
