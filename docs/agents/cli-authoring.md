@@ -253,6 +253,17 @@ and hair quality limits remain.
 The opt-in `cpu-render` CLI feature exports a static eight-parameter Work using
 the production CPU body/garment meshes and saved perspective camera, without a
 browser or GPU adapter. Read [the supported scope, command and output contract](cpu-render.md).
+
+On macOS, ordinary PNG export writes and syncs the receipt in a private staging
+directory before publication by an exclusive rename or hard link. If both
+operations explicitly report that they are unsupported (including the previously
+observed macOS exFAT case), the exporter retains the original exclusive-create
+receipt writer. That compatibility path and other operating systems may leave
+an incomplete final receipt after a write failure. Collisions and other
+publication errors do not select the compatibility path. An interrupted or
+uncertain publication may leave the private staging directory behind; future
+exports do not reclaim it. This concerns complete-file visibility, not
+power-loss durability.
 This is a silhouette reference mode, not appearance/PBR or motion acceptance.
 
 ### Optional authored fixture GLB export

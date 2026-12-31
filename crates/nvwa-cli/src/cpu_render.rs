@@ -145,6 +145,141 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
         .and_then(|()| file.sync_all())
         .map_err(|e| error("file_write", e))
 }
+
+#[cfg(target_os = "macos")]
+#[derive(Debug, PartialEq, Eq)]
+enum ReceiptPublication {
+    Renamed,
+    Linked,
+    Unsupported,
+}
+
+#[cfg(target_os = "macos")]
+fn unsupported_publication(error: rustix::io::Errno) -> bool {
+    use rustix::io::Errno;
+    // On macOS these explicitly report an unsupported operation or syscall.
+    // In particular, EEXIST, EACCES, EPERM, EIO and EINVAL are not permission
+    // to try the legacy writer.
+    error == Errno::NOTSUP || error == Errno::OPNOTSUPP || error == Errno::NOSYS
+}
+
+#[cfg(target_os = "macos")]
+fn select_receipt_publication(
+    rename: impl FnOnce() -> rustix::io::Result<()>,
+    link: impl FnOnce() -> rustix::io::Result<()>,
+) -> rustix::io::Result<ReceiptPublication> {
+    match rename() {
+        Ok(()) => Ok(ReceiptPublication::Renamed),
+        Err(e) if unsupported_publication(e) => match link() {
+            Ok(()) => Ok(ReceiptPublication::Linked),
+            Err(e) if unsupported_publication(e) => Ok(ReceiptPublication::Unsupported),
+            Err(e) => Err(e),
+        },
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn publish_receipt_atomic(
+    pending: &Path,
+    receipt: &Path,
+) -> rustix::io::Result<ReceiptPublication> {
+    use rustix::fs::{AtFlags, CWD, RenameFlags, linkat, renameat_with};
+    select_receipt_publication(
+        || renameat_with(CWD, pending, CWD, receipt, RenameFlags::NOREPLACE),
+        || linkat(CWD, pending, CWD, receipt, AtFlags::empty()),
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn write_staged_receipt(
+    receipt: &Path,
+    stage: &Path,
+    bytes: &[u8],
+    publish: impl FnOnce(&Path, &Path) -> rustix::io::Result<ReceiptPublication>,
+) -> Result<(), CoreError> {
+    use std::os::unix::fs::DirBuilderExt;
+    // An exclusive private directory keeps incomplete bytes and cleanup names
+    // away from other writers to the visible output directory.
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(stage)
+        .map_err(|e| error("file_create", e))?;
+    let pending = stage.join("receipt.pending");
+    let mut owns_pending = false;
+    let mut publication_uncertain = false;
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&pending)
+            .map_err(|e| error("file_create", e))?;
+        owns_pending = true;
+        file.write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(|e| error("file_write", e))?;
+        drop(file);
+        let publication = publish(&pending, receipt).map_err(|e| {
+            use rustix::io::Errno;
+            // A collision or access refusal did not transfer the staged name.
+            // On any uncertain outcome retain the private stage rather than
+            // risk deleting a name after an unconfirmed publication.
+            publication_uncertain = !matches!(
+                e,
+                Errno::EXIST | Errno::NOTEMPTY | Errno::ACCESS | Errno::PERM
+            );
+            error("file_create", e)
+        })?;
+        if publication == ReceiptPublication::Renamed {
+            owns_pending = false;
+        }
+        Ok(publication)
+    })();
+    if publication_uncertain {
+        return result.map(|_| ());
+    }
+    let cleanup = (|| -> std::io::Result<()> {
+        if owns_pending {
+            std::fs::remove_file(&pending)?;
+        }
+        std::fs::remove_dir(stage)
+    })();
+    match (result, cleanup) {
+        // Both atomic primitives explicitly reported unsupported. Preserve the
+        // prior exclusive-create behavior on these volumes (e.g. macOS exFAT).
+        (Ok(ReceiptPublication::Unsupported), Ok(())) => write_new(receipt, bytes),
+        (Ok(_), Ok(())) => Ok(()),
+        (Ok(_), Err(e)) => Err(error("file_write", e)),
+        (Err(original), Ok(())) => Err(original),
+        (Err(mut original), Err(cleanup)) => {
+            original
+                .message
+                .push_str(&format!("; temporary cleanup failed: {cleanup}"));
+            Err(original)
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn write_receipt(output: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| error("clock", e))?
+        .as_nanos();
+    let stage = output.join(format!(".receipt-{}-{nonce}.tmp", std::process::id()));
+    write_staged_receipt(
+        &output.join("receipt.json"),
+        &stage,
+        bytes,
+        publish_receipt_atomic,
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn write_receipt(output: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+    write_new(&output.join("receipt.json"), bytes)
+}
+
 fn ensure_new_output(output: &Path) -> Result<(), CoreError> {
     match std::fs::symlink_metadata(output) {
         Ok(_) => return Err(error("output_exists", "CPU output must be a new directory")),
@@ -236,13 +371,143 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
     std::fs::create_dir(&opts.output).map_err(|e| error("file_create", e))?;
     write_new(&opts.output.join("work.nvwa.json"), raw.as_bytes())?;
     write_new(&opts.output.join("actual.png"), &png)?;
-    write_new(&opts.output.join("receipt.json"), &receipt_bytes)?;
+    write_receipt(&opts.output, &receipt_bytes)?;
     respond(serde_json::json!({"status":"rendered","output":opts.output,"receipt":receipt}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    fn receipt_trial() -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "nvwa-receipt-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        root
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn receipt_publication_preserves_late_final_and_unowned_stage() {
+        let root = receipt_trial();
+        let stage = root.join("stage");
+        let receipt = root.join("receipt.json");
+        let bytes = br#"{"status":"rendered"}"#;
+
+        // The competing final file is created after the staged write completes.
+        let failure = write_staged_receipt(&receipt, &stage, bytes, |pending, final_path| {
+            assert_eq!(std::fs::read(pending).unwrap(), bytes);
+            write_new(final_path, b"other writer").unwrap();
+            publish_receipt_atomic(pending, final_path)
+        })
+        .unwrap_err();
+        assert_eq!(failure.code, "file_create");
+        assert_eq!(std::fs::read(&receipt).unwrap(), b"other writer");
+        assert!(!stage.exists());
+        std::fs::remove_file(&receipt).unwrap();
+
+        // A failed exclusive stage acquisition must not clean someone else's files.
+        std::fs::create_dir(&stage).unwrap();
+        let pending = stage.join("receipt.pending");
+        write_new(&pending, b"unowned").unwrap();
+        assert_eq!(
+            write_staged_receipt(&receipt, &stage, bytes, publish_receipt_atomic)
+                .unwrap_err()
+                .code,
+            "file_create"
+        );
+        assert_eq!(std::fs::read(&pending).unwrap(), b"unowned");
+        assert!(!receipt.exists());
+        std::fs::remove_file(&pending).unwrap();
+        std::fs::remove_dir(&stage).unwrap();
+
+        // After a successful rename we no longer own the source name even if
+        // another writer creates it again before cleanup.
+        let failure = write_staged_receipt(&receipt, &stage, bytes, |source, final_path| {
+            let publication = publish_receipt_atomic(source, final_path)?;
+            assert_eq!(publication, ReceiptPublication::Renamed);
+            write_new(source, b"new owner").unwrap();
+            Ok(publication)
+        })
+        .unwrap_err();
+        assert_eq!(failure.code, "file_write");
+        assert_eq!(std::fs::read(&receipt).unwrap(), bytes);
+        assert_eq!(std::fs::read(&pending).unwrap(), b"new owner");
+        std::fs::remove_file(&pending).unwrap();
+        std::fs::remove_dir(&stage).unwrap();
+        std::fs::remove_file(&receipt).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn receipt_compatibility_requires_two_explicit_unsupported_results() {
+        use rustix::io::Errno;
+        let root = receipt_trial();
+        let stage = root.join("stage");
+        let receipt = root.join("receipt.json");
+        let bytes = br#"{"status":"rendered"}"#;
+
+        // The selection policy is exercised with explicit syscall results;
+        // the compatibility writer itself is the actual exclusive-create writer.
+        for e in [Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOSYS] {
+            write_staged_receipt(&receipt, &stage, bytes, |_, _| {
+                select_receipt_publication(|| Err(e), || Err(Errno::NOTSUP))
+            })
+            .unwrap();
+            assert_eq!(std::fs::read(&receipt).unwrap(), bytes);
+            assert!(!stage.exists());
+            std::fs::remove_file(&receipt).unwrap();
+        }
+        let failure = write_staged_receipt(&receipt, &stage, bytes, |_, final_path| {
+            write_new(final_path, b"other writer").unwrap();
+            select_receipt_publication(|| Err(Errno::NOTSUP), || Err(Errno::NOTSUP))
+        })
+        .unwrap_err();
+        assert_eq!(failure.code, "file_create");
+        assert_eq!(std::fs::read(&receipt).unwrap(), b"other writer");
+        assert!(!stage.exists());
+        std::fs::remove_file(&receipt).unwrap();
+        assert_eq!(
+            select_receipt_publication(|| Err(Errno::NOTSUP), || Ok(())),
+            Ok(ReceiptPublication::Linked)
+        );
+        for e in [
+            Errno::EXIST,
+            Errno::ACCESS,
+            Errno::PERM,
+            Errno::IO,
+            Errno::INVAL,
+            Errno::INTR,
+        ] {
+            assert_eq!(
+                select_receipt_publication(|| Err(e), || panic!("unexpected link")),
+                Err(e)
+            );
+            let failure = write_staged_receipt(&receipt, &stage, bytes, |_, _| {
+                select_receipt_publication(|| Err(Errno::NOTSUP), || Err(e))
+            })
+            .unwrap_err();
+            assert_eq!(failure.code, "file_create");
+            assert!(!receipt.exists());
+            if stage.exists() {
+                // Ambiguous publication results deliberately retain their stage.
+                assert!(matches!(e, Errno::IO | Errno::INVAL | Errno::INTR));
+                assert_eq!(std::fs::read(stage.join("receipt.pending")).unwrap(), bytes);
+                std::fs::remove_file(stage.join("receipt.pending")).unwrap();
+                std::fs::remove_dir(&stage).unwrap();
+            }
+        }
+        std::fs::remove_dir(root).unwrap();
+    }
+
     #[test]
     fn bounded_options_reject_duplicates_unknown_modes_and_bad_dimensions() {
         fn args(s: &str) -> Vec<String> {
