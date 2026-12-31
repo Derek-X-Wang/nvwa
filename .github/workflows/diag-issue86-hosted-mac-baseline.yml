@@ -1,0 +1,209 @@
+name: Diagnostic Issue 86 hosted Mac numeric baseline (one shot)
+
+on:
+  push:
+    branches: [diag/issue86-hosted-mac-baseline-20261231]
+    paths: [.github/workflows/diag-issue86-hosted-mac-baseline.yml]
+
+permissions:
+  contents: read
+concurrency:
+  group: diag-issue86-hosted-mac-baseline-20261231
+  cancel-in-progress: false
+
+jobs:
+  mac-native-webgpu:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'Derek-X-Wang/nvwa' &&
+      github.ref == 'refs/heads/diag/issue86-hosted-mac-baseline-20261231' &&
+      github.actor == 'Derek-X-Wang' &&
+      github.event.created == true &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.event.forced == false &&
+      github.run_attempt == 1
+    permissions:
+      contents: read
+    runs-on: macos-15
+    timeout-minutes: 58
+    steps:
+      - name: Checkout reviewed diagnostic source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: driver
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Checkout untouched historical source to compile
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7c5a78bf91db913700a404cdd5f3550d717c6f6a
+          path: baseline
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Run one bounded ephemeral native-adapter numeric experiment
+        shell: bash
+        timeout-minutes: 55
+        env:
+          DRIVER_SHA: ${{ github.sha }}
+          SOURCE_SHA: 7c5a78bf91db913700a404cdd5f3550d717c6f6a
+          SOURCE_TREE: 0452986e6839a474c3ab63a06cd03db20036b4ce
+        run: |
+          set -euo pipefail
+          umask 077
+          phase=identity
+          fail_phase() {
+            rc=$?
+            printf 'RESULT=INCONCLUSIVE phase=%s exit=%s\n' "$phase" "$rc"
+            if [[ -n "${scratch:-}" && -f "$scratch/$phase.log" && ( "$phase" = tools || "$phase" = build ) ]]; then
+              # Fixed categories only; never print the private tool/build transcript.
+              python3 -B - "$scratch/$phase.log" <<'PY'
+          import sys
+          from pathlib import Path
+          s = Path(sys.argv[1]).read_text(errors='replace').lower()
+          groups = {
+              'digest_or_archive': ('tool_digest', 'tool_archive', 'tool_binary', 'tool_arch', 'rust_manifest_digest'),
+              'rustup': ('notselfinstalled', 'rustup is not installed', 'self-update', 'toolchain install failed'),
+              'dependency': ('failed to download', 'failed to get', 'no matching package', 'offline mode'),
+              'disk': ('no space left', 'disk quota'),
+              'memory_or_killed': ('out of memory', 'sigkill', 'signal: 9', 'killed'),
+              'link_or_compile': ('could not compile', 'linking with', 'linker', 'failed to run custom build'),
+              'bindgen': ('wasm-bindgen',),
+          }
+          print('FAILURE_CATEGORY_COUNTS ' + ' '.join(f'{name}={sum(s.count(k) for k in keys)}' for name, keys in groups.items()))
+          PY
+            fi
+            exit "$rc"
+          }
+          trap fail_phase ERR
+          driver="$GITHUB_WORKSPACE/driver"
+          source="$GITHUB_WORKSPACE/baseline"
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          test "$(git -C "$driver" rev-parse HEAD)" = "$DRIVER_SHA"
+          test "$(git -C "$driver" rev-list --parents -n 1 HEAD)" = "$DRIVER_SHA $SOURCE_SHA"
+          test "$(git -C "$driver" diff --name-status "$SOURCE_SHA" HEAD)" = "$(printf 'A\t.github/diagnostics/issue86-hosted-mac-baseline.mjs\nA\t.github/diagnostics/issue86-hosted-mac-bound.py\nA\t.github/workflows/diag-issue86-hosted-mac-baseline.yml')"
+          test "$(git -C "$source" rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C "$source" rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C "$driver" status --porcelain --untracked-files=all --ignored)"
+          test -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)"
+          cd "$source"
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import hashlib
+          pins = {
+              'Cargo.lock': '11baf8672e5ff305459e2ba0a2d0af52c19c49425e4a707b7603a927489a5fc1',
+              'Cargo.toml': '4200872e84947e204da73563a1a681deb04496755320a22c00c63011b791ab37',
+              'rust-toolchain.toml': 'f131eefe0e750faaa70183a0cd98184b93e932f00ca3aa4740661c63e7bf53a7',
+              'scripts/build-web.sh': 'e31e09a699672f4ebb674d532a2e6a35b63d71ecb6e3c027fdbfa2c6e2152e53',
+              'web/index.html': 'a03b7e9e7ae602967f3cd311c82ae56fc75ac00badbeadaa47a75cf3e96df382',
+              'examples/b1-appearance.nvwa.json': '54f177496d26c3384acaff9ca270b6f7385d79564e1b9da53758aa7b92b16a2e',
+          }
+          for name, expected in pins.items():
+              if hashlib.sha256(Path(name).read_bytes()).hexdigest() != expected:
+                  raise SystemExit('PIN_MISMATCH')
+          print('INPUT_PINS=6')
+          PY
+          scratch="$(mktemp -d "$RUNNER_TEMP/issue86-hosted-mac.XXXXXXXX")"
+          test ! -e "$source/dist/web"
+          trap 'rm -rf -- "$scratch" "$source/dist/web"' EXIT
+          mkdir -p "$scratch/cargo" "$scratch/target" "$scratch/tmp" "$scratch/home" "$scratch/rustup"
+          export ISSUE86_HOSTED_MAC=1
+          # All toolchain/dependency/browser writes are contained in the ephemeral scratch
+          # and the owned baseline checkout. No inherited credential or configuration store.
+          clean_env=(env -i "PATH=$PATH" "HOME=$scratch/home" "RUSTUP_HOME=$scratch/rustup"
+            "CARGO_HOME=$scratch/cargo" "CARGO_TARGET_DIR=$scratch/target" "TMPDIR=$scratch/tmp"
+            LANG=en_US.UTF-8 RUSTUP_TOOLCHAIN=1.95.0 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
+            CARGO_TERM_COLOR=never RAYON_NUM_THREADS=2 GIT_CONFIG_NOSYSTEM=1
+            GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 ISSUE86_HOSTED_MAC=1)
+          bound="$driver/.github/diagnostics/issue86-hosted-mac-bound.py"
+          observer="$driver/.github/diagnostics/issue86-hosted-mac-baseline.mjs"
+          # stdlib bounded supervisor: exact per-phase caps, disk minimum and reserve,
+          # owned process group cleanup, only allowlisted numeric observer records.
+          phase=probe
+          python3 -B "$bound" run probe "$scratch" -- "${clean_env[@]}" node "$observer" probe "$scratch"
+          phase=tools
+          python3 -B "$bound" run tools "$scratch" -- "${clean_env[@]}" bash -euo pipefail -c '
+            curl --fail --silent --show-error --location --max-redirs 3 --proto "=https" --proto-redir "=https" --max-time 30 --max-filesize 848342 \
+              "https://static.rust-lang.org/dist/channel-rust-1.95.0.toml" -o "$1/rust-channel.toml"
+            python3 -B - "$1/rust-channel.toml" <<"PY"
+          import hashlib, sys
+          from pathlib import Path
+          data = Path(sys.argv[1]).read_bytes()
+          if len(data) != 848342 or hashlib.sha256(data).hexdigest() != "821ff14e4c4a1cbe1e8915f35aff0a3fbbdf8d293ad48ab8f31e3b0440c581f9":
+              raise SystemExit("RUST_MANIFEST_DIGEST")
+          PY
+            rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown --no-self-update
+            case "$(rustc --version)" in "rustc 1.95.0 "*) ;; *) exit 1;; esac
+            test "$(rustc -vV | sed -n "s/^host: //p")" = aarch64-apple-darwin
+            case "$(cargo --version)" in "cargo 1.95.0 "*) ;; *) exit 1;; esac
+            rustup target list --toolchain 1.95.0 --installed | grep -Fx wasm32-unknown-unknown >/dev/null
+            cargo fetch --locked --target wasm32-unknown-unknown --target aarch64-apple-darwin
+            name=wasm-bindgen-0.2.129-aarch64-apple-darwin
+            curl --fail --silent --show-error --location --max-redirs 3 --proto "=https" --proto-redir "=https" --max-time 90 --max-filesize 7925587 \
+              "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.129/$name.tar.gz" -o "$1/tool.tar.gz"
+            python3 -B - "$1" <<"PY"
+          import hashlib, os, subprocess, sys, tarfile
+          from pathlib import Path, PurePosixPath
+          root = Path(sys.argv[1])
+          archive = root / "tool.tar.gz"
+          if archive.stat().st_size != 7925587 or hashlib.sha256(archive.read_bytes()).hexdigest() != "81d4a23d56b3c3eb8187658329116d50e0b228a93b343825fb71f70179051cd1":
+              raise SystemExit("TOOL_DIGEST")
+          prefix = "wasm-bindgen-0.2.129-aarch64-apple-darwin"
+          with tarfile.open(archive) as tar:
+              names = set()
+              for member in tar.getmembers():
+                  path = PurePosixPath(member.name)
+                  if not path.parts or path.is_absolute() or ".." in path.parts or path.parts[0] != prefix or path in names or not (member.isfile() or member.isdir()):
+                      raise SystemExit("TOOL_ARCHIVE_SHAPE")
+                  names.add(path)
+              binary = tar.getmember(prefix + "/wasm-bindgen")
+              if not binary.isfile() or not 0 < binary.size <= 64 * 1024 * 1024:
+                  raise SystemExit("TOOL_BINARY_SHAPE")
+              content = tar.extractfile(binary).read()
+              if len(content) != binary.size:
+                  raise SystemExit("TOOL_BINARY_SHAPE")
+              target = root / "wasm-bindgen"
+              with target.open("xb") as output:
+                  output.write(content)
+              os.chmod(target, 0o700)
+              archs = subprocess.check_output(["/usr/bin/lipo", "-archs", str(target)], text=True).split()
+              if archs != ["arm64"]:
+                  raise SystemExit("TOOL_ARCH")
+          PY
+            test "$(/usr/bin/arch -arm64 "$1/wasm-bindgen" --version)" = "wasm-bindgen 0.2.129"
+          ' _ "$scratch"
+          printf 'TOOL_VERIFIED=1 RUST_1_95_ARM64_WASM=1\n'
+          phase=build
+          # Exact ordinary release profile for Studio; small document CLI, no render features.
+          python3 -B "$bound" run build "$scratch" -- "${clean_env[@]}" CARGO_NET_OFFLINE=true "NVWA_WASM_BINDGEN=$scratch/wasm-bindgen" "NVWA_WEB_EXPORT=$scratch/export" bash -euo pipefail -c '
+            bash scripts/build-web.sh release
+            CARGO_PROFILE_DEV_DEBUG=0 cargo build -p nvwa-cli --locked --offline
+          '
+          phase=export
+          test -z "$(git status --porcelain --untracked-files=no)"
+          python3 -B - "$scratch/export" <<'PY'
+          from pathlib import Path
+          import hashlib, json, subprocess, sys
+          root = Path(sys.argv[1])
+          sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+          receipt = json.loads((root / 'build-receipt.json').read_text())
+          tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', 'Cargo.toml', 'Cargo.lock', 'crates', 'vendor', 'assets', 'scripts', 'web'])
+          expected = [Path(p.decode()) for p in tracked.split(b'\0') if p and b'__pycache__' not in p.split(b'/')]
+          if receipt['source_sha256'] != {str(p): sha(p) for p in sorted(expected)}:
+              raise SystemExit('RECEIPT_SOURCE_MISMATCH')
+          if receipt['wasm_sha256'] != sha(root / 'nvwa_studio_bg.wasm'):
+              raise SystemExit('RECEIPT_WASM_MISMATCH')
+          if sha(root / 'works/b1-appearance.nvwa.json') != '54f177496d26c3384acaff9ca270b6f7385d79564e1b9da53758aa7b92b16a2e':
+              raise SystemExit('WORK_MISMATCH')
+          if sha(root / 'index.html') != sha(Path('web/index.html')) or not (root / 'nvwa_studio_bg.wasm').read_bytes().startswith(b'\x00asm\x01\x00\x00\x00') or not (root / 'nvwa_studio.js').stat().st_size:
+              raise SystemExit('EXPORT_MISMATCH')
+          for p in root.rglob('*'):
+              if p.is_symlink() or not (p.is_file() or p.is_dir()) or any(part.startswith('.') for part in p.relative_to(root).parts):
+                  raise SystemExit('EXPORT_FILE_TYPE')
+          print('EXPORT_VERIFIED=1 SOURCE_INPUTS=' + str(len(expected)))
+          PY
+          phase=replay
+          python3 -B "$bound" run replay "$scratch" -- "${clean_env[@]}" node "$observer" replay "$scratch" "$scratch/export" "$scratch/target/debug/nvwa-cli" "$source/assets"
+          phase=complete
+          printf 'HOSTED_MAC_SCOPE_ONLY=1 PHYSICAL_GPU_PROVED=0 GEOMETRY_MATERIAL_CORRELATION_PROVED=0\n'
