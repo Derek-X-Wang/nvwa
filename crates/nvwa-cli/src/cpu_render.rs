@@ -280,6 +280,51 @@ mod tests {
             assert!(options(&args(s)).is_err());
         }
     }
+
+    #[cfg(all(
+        feature = "motion-query",
+        any(target_os = "macos", target_os = "linux")
+    ))]
+    #[test]
+    fn interrupted_stage_and_late_empty_destination() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!(
+            "nvwa-fixture-publication-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let output = root.join("output");
+        let mut interrupted = FixtureStage::new(&output).unwrap();
+        drop(interrupted.open_pending().unwrap());
+        let pending = interrupted.bundle.join(".character.pending");
+        assert!(pending.is_file() && !output.exists());
+
+        // Leave the first stage exactly as an interrupted process would. A
+        // retry publishes its own complete bundle without touching that stage.
+        let bytes = b"publication test payload";
+        publish_fixture_glb(&output, bytes).unwrap();
+        assert_eq!(fs::read(output.join("character.glb")).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
+        assert_eq!(fs::metadata(&pending).unwrap().len(), 0);
+        interrupted.cleanup().unwrap();
+
+        // A contender that passed the initial absence check still may not
+        // replace even an empty directory claimed before the final rename.
+        let late = root.join("late");
+        let mut contender = FixtureStage::new(&late).unwrap();
+        fs::create_dir(&late).unwrap();
+        assert_eq!(contender.publish(bytes).unwrap_err().code, "file_create");
+        contender.cleanup().unwrap();
+        assert_eq!(fs::read_dir(&late).unwrap().count(), 0);
+        fs::remove_dir(late).unwrap();
+        fs::remove_file(output.join("character.glb")).unwrap();
+        fs::remove_dir(output).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
 }
 
 pub(super) const GLB_USAGE: &str = "  export-body-glb <work.json> --assets <root> --output <new-directory>\nStatic GLB: canonical B1 waist profile, empty timeline, appearance none, saved diagnostic pose. Original full body, right-handed model metres (X lateral, Y up, +Z forward, original CCW), with saved stage placement in the node matrix; no materials, rig or motion. Writes body.glb.";
@@ -474,56 +519,6 @@ fn publish_fixture_glb(output: &Path, glb: &[u8]) -> Result<(), CoreError> {
 ))]
 fn publish_fixture_glb(output: &Path, glb: &[u8]) -> Result<(), CoreError> {
     publish_glb(output, ".character.pending", "character.glb", glb)
-}
-
-#[cfg(all(
-    test,
-    feature = "motion-query",
-    any(target_os = "macos", target_os = "linux")
-))]
-mod fixture_publication_tests {
-    use super::*;
-
-    #[test]
-    fn interrupted_stage_and_late_empty_destination() {
-        use std::fs;
-        let root = std::env::temp_dir().join(format!(
-            "nvwa-fixture-publication-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&root).unwrap();
-        let output = root.join("output");
-        let mut interrupted = FixtureStage::new(&output).unwrap();
-        drop(interrupted.open_pending().unwrap());
-        let pending = interrupted.bundle.join(".character.pending");
-        assert!(pending.is_file() && !output.exists());
-
-        // Leave the first stage exactly as an interrupted process would. A
-        // retry publishes its own complete bundle without touching that stage.
-        let bytes = b"publication test payload";
-        publish_fixture_glb(&output, bytes).unwrap();
-        assert_eq!(fs::read(output.join("character.glb")).unwrap(), bytes);
-        assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
-        assert_eq!(fs::metadata(&pending).unwrap().len(), 0);
-        interrupted.cleanup().unwrap();
-
-        // A contender that passed the initial absence check still may not
-        // replace even an empty directory claimed before the final rename.
-        let late = root.join("late");
-        let mut contender = FixtureStage::new(&late).unwrap();
-        fs::create_dir(&late).unwrap();
-        assert_eq!(contender.publish(bytes).unwrap_err().code, "file_create");
-        contender.cleanup().unwrap();
-        assert_eq!(fs::read_dir(&late).unwrap().count(), 0);
-        fs::remove_dir(late).unwrap();
-        fs::remove_file(output.join("character.glb")).unwrap();
-        fs::remove_dir(output).unwrap();
-        fs::remove_dir(root).unwrap();
-    }
 }
 
 /// Encode the snapshot without remapping, welding, recomputing or transforming
