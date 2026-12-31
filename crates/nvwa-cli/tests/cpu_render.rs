@@ -1654,8 +1654,18 @@ fn body_reference_samples_v2_reference_motion_at_exact_seconds_and_rejects_inval
         std::fs::read(&motion_31_path).unwrap(),
         std::fs::read(&reopened_31_path).unwrap()
     );
+    let caps_31: Value = serde_json::from_slice(
+        &cli(&["describe-capabilities", reopened_31_path.to_str().unwrap()]).stdout,
+    )
+    .unwrap();
+    let advertised_31 =
+        caps_31["cpu_render"]["reference_motion_seconds"]["duration_seconds"].to_string();
+    assert_eq!(advertised_31, "3.1");
 
-    for (sample, label) in [("0.3", "sampled-31-at-03"), ("3.1", "sampled-31-at-31")] {
+    for (sample, label) in [
+        ("0.3", "sampled-31-at-03"),
+        (advertised_31.as_str(), "sampled-31-at-31"),
+    ] {
         let query: Value = serde_json::from_slice(
             &cli(&["reference-pose", reopened_31_path.to_str().unwrap(), sample]).stdout,
         )
@@ -1693,8 +1703,10 @@ fn body_reference_samples_v2_reference_motion_at_exact_seconds_and_rejects_inval
     );
     assert!(!refused.exists());
 
-    // Saved 3.2s widens above 3.2 in f64; exact 3.2 accepts and 3.20000001 rejects.
+    // Saved 3.2s widens above 3.2 in f64; advertise/reopen exact 3.2 and reject
+    // both 3.20000001 and the old promoted 3.200000047683716 before output.
     let motion_32_path = t.0.join("07-motion-32.json");
+    let reopened_32_path = t.0.join("08-reopened-32.json");
     let cmd_motion_32 = t.0.join("cmd-motion-32.json");
     std::fs::write(
         &cmd_motion_32,
@@ -1731,28 +1743,145 @@ fn body_reference_samples_v2_reference_motion_at_exact_seconds_and_rejects_inval
         .status
         .success()
     );
+    assert!(
+        cli(&[
+            "save",
+            motion_32_path.to_str().unwrap(),
+            reopened_32_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    assert_eq!(
+        std::fs::read(&motion_32_path).unwrap(),
+        std::fs::read(&reopened_32_path).unwrap()
+    );
+    let caps_32: Value = serde_json::from_slice(
+        &cli(&["describe-capabilities", reopened_32_path.to_str().unwrap()]).stdout,
+    )
+    .unwrap();
+    let advertised_32 =
+        caps_32["cpu_render"]["reference_motion_seconds"]["duration_seconds"].to_string();
+    assert_eq!(advertised_32, "3.2");
     let query_32: Value = serde_json::from_slice(
-        &cli(&["reference-pose", motion_32_path.to_str().unwrap(), "3.2"]).stdout,
+        &cli(&[
+            "reference-pose",
+            reopened_32_path.to_str().unwrap(),
+            &advertised_32,
+        ])
+        .stdout,
     )
     .unwrap();
     let rec_32 = success(render_at(
-        &motion_32_path,
-        &t.0.join("sampled-32-at-32"),
+        &reopened_32_path,
+        &t.0.join("sampled-32-at-advertised"),
         "body-reference",
-        Some("3.2"),
+        Some(&advertised_32),
     ));
     assert_eq!(rec_32["requested_seconds"], 3.2);
     assert_eq!(rec_32["seconds"], query_32["seconds"]);
     assert_eq!(rec_32["effective_seconds"], query_32["seconds"]);
     assert_eq!(rec_32["evaluated_reference_pose"], query_32["pose"]);
-    reject(
-        render_at(
-            &motion_32_path,
-            &refused,
-            "body-reference",
-            Some("3.20000001"),
-        ),
-        "out_of_range",
+    for over in ["3.20000001", "3.200000047683716"] {
+        reject(
+            render_at(&reopened_32_path, &refused, "body-reference", Some(over)),
+            "out_of_range",
+        );
+        assert!(!refused.exists());
+    }
+
+    // Tie witness 3.00390625_f32: Work JSON stores 3.0039062 (not Display's 3.0039063).
+    // Advertised endpoint must equal saved 3.0039062, render cleanly after reopen,
+    // and reject 3.0039063 / 3.00390625 before output.
+    let motion_tie_path = t.0.join("09-motion-tie.json");
+    let reopened_tie_path = t.0.join("10-reopened-tie.json");
+    let cmd_motion_tie = t.0.join("cmd-motion-tie.json");
+    std::fs::write(
+        &cmd_motion_tie,
+        serde_json::json!({
+            "command_id": "v2-seated-tie",
+            "expected_revision": 1,
+            "command": {
+                "type": "set_reference_motion",
+                "motion": {
+                    "duration_seconds": 3.0039062,
+                    "rotations": {
+                        "thigh_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 3.0039062, "degrees": -85.0}]},
+                        "thigh_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 3.0039062, "degrees": -85.0}]},
+                        "calf_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 3.0039062, "degrees": 85.0}]},
+                        "calf_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 3.0039062, "degrees": 85.0}]}
+                    },
+                    "pelvis_offsets": [
+                        {"seconds": 0.0, "offset_metres": [0.0, 0.0, 0.0]},
+                        {"seconds": 3.0039062, "offset_metres": [0.0, 0.0, 0.0]}
+                    ]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        cli(&[
+            "apply",
+            neutral_path.to_str().unwrap(),
+            cmd_motion_tie.to_str().unwrap(),
+            motion_tie_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
     );
-    assert!(!refused.exists());
+    assert!(
+        cli(&[
+            "save",
+            motion_tie_path.to_str().unwrap(),
+            reopened_tie_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    assert_eq!(
+        std::fs::read(&motion_tie_path).unwrap(),
+        std::fs::read(&reopened_tie_path).unwrap()
+    );
+    let insp_tie: Value =
+        serde_json::from_slice(&cli(&["inspect", reopened_tie_path.to_str().unwrap()]).stdout)
+            .unwrap();
+    let caps_tie: Value = serde_json::from_slice(
+        &cli(&["describe-capabilities", reopened_tie_path.to_str().unwrap()]).stdout,
+    )
+    .unwrap();
+    let advertised_tie =
+        caps_tie["cpu_render"]["reference_motion_seconds"]["duration_seconds"].to_string();
+    assert_eq!(advertised_tie, "3.0039062");
+    assert_eq!(
+        insp_tie["reference_motion"]["duration_seconds"].to_string(),
+        advertised_tie
+    );
+    let query_tie: Value = serde_json::from_slice(
+        &cli(&[
+            "reference-pose",
+            reopened_tie_path.to_str().unwrap(),
+            &advertised_tie,
+        ])
+        .stdout,
+    )
+    .unwrap();
+    let rec_tie = success(render_at(
+        &reopened_tie_path,
+        &t.0.join("sampled-tie-at-advertised"),
+        "body-reference",
+        Some(&advertised_tie),
+    ));
+    assert_eq!(rec_tie["requested_seconds"], 3.0039062);
+    assert_eq!(rec_tie["seconds"], query_tie["seconds"]);
+    assert_eq!(rec_tie["effective_seconds"], query_tie["seconds"]);
+    assert_eq!(rec_tie["evaluated_reference_pose"], query_tie["pose"]);
+    for over in ["3.0039063", "3.00390625"] {
+        reject(
+            render_at(&reopened_tie_path, &refused, "body-reference", Some(over)),
+            "out_of_range",
+        );
+        assert!(!refused.exists());
+    }
 }

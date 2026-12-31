@@ -272,13 +272,15 @@ samples one exact paused frame through the production rig and skin evaluator wit
 clamping. Omitting `--seconds` retains the existing static diagnostic-pose contract and
 refuses non-empty timelines. `--seconds` requires `--mode body-reference`, a finite time
 within `0..=duration_seconds`, and rejects before output creation on static, authored-clip,
-non-V2, or appearance-bearing Works. Boundary checks compare the parsed CLI decimal against
-the canonical saved `duration_seconds` in `f64` (so saved endpoints such as `3.1` or `3.2`
-round-trip while `f64`-distinguishable overshoots such as `3.10000001` or `3.20000001`
-reject without clamping) and parse effective `f32` time directly from the CLI string to
-match `reference-pose`. The opted-in receipt records
-`pose_source: "sampled_reference_motion"`, `requested_seconds` (exact CLI `f64`),
-`seconds`/`effective_seconds` and `evaluated_reference_pose` (same typed `f32` JSON
+non-V2, or appearance-bearing Works. Both `describe-capabilities`
+(`cpu_render.reference_motion_seconds.duration_seconds`) and CLI boundary checks derive
+one authoritative public decimal endpoint from the saved Work JSON (`SceneDocument::to_json`),
+comparing parsed CLI `f64` against that saved endpoint (so saved endpoints such as `3.1`,
+`3.2`, or `3.0039062` round-trip while `f64`-distinguishable overshoots such as `3.10000001`,
+`3.20000001`, `3.200000047683716`, or `3.0039063` reject without clamping), then parse
+effective `f32` time directly from the CLI string to match `reference-pose`. The opted-in
+receipt records `pose_source: "sampled_reference_motion"`, `requested_seconds` (exact CLI
+`f64`), `seconds`/`effective_seconds` and `evaluated_reference_pose` (same typed `f32` JSON
 representation as `reference-pose`), and `clip_id`, with no chair/contact or motion-quality
 claim.
 
