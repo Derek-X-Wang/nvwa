@@ -39,7 +39,35 @@ def job(text, name):
         raise AssertionError('Mac split job must be unique: '+name)
     return found[0]
 
+# build-reuse: authenticate the current build edits, then reverse exactly them
+# so every older contract keeps checking its original bytes.
+BUILD_REUSE_DELTA = {
+    '.github/workflows/ci.yml': [
+        ("  b1-source-regression:\n    name: Linux B1 source regression and viewer checks\n    # Keep the independent cold B1 build and Web checks inside a finite budget.\n    needs: [portable, portable-eye]\n    runs-on: ubuntu-24.04\n    timeout-minutes: 60\n    env:\n      CARGO_BUILD_JOBS: '4'\n",
+         "  b1-source-regression:\n    name: Linux B1 source regression and viewer checks\n    # Keep the independent cold B1 build and Web checks inside a finite budget.\n    needs: [portable, portable-eye]\n    runs-on: ubuntu-24.04\n    timeout-minutes: 60\n    env:\n      CARGO_BUILD_JOBS: '1'\n", 1),
+        ("  linux-shared:\n    name: Linux shared runtime and full motion evidence\n    needs: classify\n    runs-on: ubuntu-24.04\n    timeout-minutes: 75\n    outputs:\n      matrix_sha256: ${{ steps.motion-probe.outputs.matrix_sha256 }}\n    env:\n      CARGO_BUILD_JOBS: '4'\n",
+         "  linux-shared:\n    name: Linux shared runtime and full motion evidence\n    needs: classify\n    runs-on: ubuntu-24.04\n    timeout-minutes: 75\n    outputs:\n      matrix_sha256: ${{ steps.motion-probe.outputs.matrix_sha256 }}\n    env:\n      CARGO_BUILD_JOBS: '1'\n", 1),
+    ],
+    'scripts/ci-tiering/linux-shared.sh': [
+        ('    cargo check --workspace --locked --features nvwa-cli/motion-query,bevy/x11\n    # The export tests below build with the workspace feature union. Prove here\n    # that the export crates still compile on their own narrower features.\n    cargo check -p nvwa-runtime --locked --features cpu-render --lib --tests\n    cargo check -p nvwa-cli --locked --features cpu-render,motion-query --all-targets\n',
+         '    cargo check --workspace --locked --features nvwa-cli/motion-query,bevy/x11\n', 1),
+        ('    # One package selection and feature set, so third-party units are reused.\n    cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11 --lib b1::cpu_render::tests::\n    cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11 --bin nvwa-cli cpu_render::tests::\n    cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11 --test belly_shape --test upper_arm_muscle\n    cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11 --test cpu_render -- --test-threads=1\n',
+         '    cargo test -p nvwa-runtime --locked --offline --features cpu-render --lib b1::cpu_render::tests::\n    cargo test -p nvwa-cli --locked --offline --features cpu-render,motion-query --bin nvwa-cli cpu_render::tests::\n    cargo test -p nvwa-cli --locked --offline --features cpu-render,motion-query --test belly_shape --test upper_arm_muscle\n    cargo test -p nvwa-cli --features cpu-render,motion-query --test cpu_render --locked --offline -- --test-threads=1\n', 1),
+    ],
+    'scripts/ci-tiering/test_policy.py': [
+        ("        export = 'cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11'\n        for target in ['--lib b1::cpu_render::tests::', '--bin nvwa-cli cpu_render::tests::',\n                       '--test belly_shape --test upper_arm_muscle', '--test cpu_render -- --test-threads=1']:\n            self.assertEqual(linux.count(export + ' ' + target + '\\n'), 1, target)\n        for narrow in ['cargo check -p nvwa-runtime --locked --features cpu-render --lib --tests\\n',\n                       'cargo check -p nvwa-cli --locked --features cpu-render,motion-query --all-targets\\n']:\n            self.assertEqual(linux.count(narrow), 1, narrow)\n",
+         "        self.assertIn('cargo test -p nvwa-cli --features cpu-render,motion-query --test cpu_render --locked --offline -- --test-threads=1', linux)\n", 1),
+    ],
+}
+
+def unreuse(name, checks, text):
+    for current, previous, count in reversed(BUILD_REUSE_DELTA.get(name, [])):
+        checks.assertEqual(text.count(current), count, 'exact build reuse edit: ' + name)
+        text = text.replace(current, previous)
+    return text
+
 def project(workflow, checks):
+    workflow = unreuse('.github/workflows/ci.yml', checks, workflow)
     # V9: appearance and original mutation evidence run in parallel.
     # A cheap bridge aggregate retains the old reporter status, but succeeds
     # only if both real Mac lanes succeeded.
@@ -215,6 +243,7 @@ V7_REPLACEMENTS = {
 }
 
 def project_input(name, checks, data):
+    data = unreuse(name, checks, data.decode()).encode()
     if name == "scripts/ci-tiering/linux-shared.sh":
         real_export = b"    cargo test -p nvwa-cli --features cpu-render,motion-query --test cpu_render --locked --offline -- --test-threads=1\n"
         export_tests = (

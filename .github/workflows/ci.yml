@@ -701,7 +701,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      CARGO_BUILD_JOBS: '1'
+      CARGO_BUILD_JOBS: '4'
       # This target directory belongs to this job's fresh runner only.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
@@ -881,7 +881,7 @@ jobs:
     outputs:
       matrix_sha256: ${{ steps.motion-probe.outputs.matrix_sha256 }}
     env:
-      CARGO_BUILD_JOBS: '1'
+      CARGO_BUILD_JOBS: '4'
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

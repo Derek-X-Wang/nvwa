@@ -37,6 +37,13 @@ attempt 的完整分页作业元数据。它没有 checkout、制品下载、缓
 取消／缺失并标红。此 `workflow_run` 订阅需文件进入默认分支后才生效，草稿
 PR 阶段不能声称已现场验证独立回报。保留具体 source run、attempt 与 head 链接。
 
+## 2026-12-31：Linux 构建复用（阶段一，触发条件与检查名称不变）
+
+- `linux-shared` 的 CPU 导出测试用同一 `--workspace` 选择与同一功能集合，复用第三方
+  编译单元；导出 crate 的独立窄功能集合改由 `linux-check` 做 `cargo check`。
+- `linux-shared` 与 `b1-source-regression` 使用 4 个编译进程；测试线程设置不变。
+- 这是计时改动，不是覆盖收缩。任务级耗时以实际 hosted 运行为准。
+
 ## 分类
 
 使用完整 checkout 的事件 base/head SHA 和本地 NUL 分隔 Git diff，

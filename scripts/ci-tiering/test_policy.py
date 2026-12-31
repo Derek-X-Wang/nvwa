@@ -444,7 +444,13 @@ class WorkflowContract(unittest.TestCase):
             if command.startswith(('cargo ', 'python3 -B experiments/60-', 'python3 -B experiments/70-', 'python3 -B -O experiments/70-')):
                 self.assertIn(command, linux, command)
         self.assertIn('cargo test --workspace --locked --features nvwa-cli/motion-query,bevy/x11', linux)
-        self.assertIn('cargo test -p nvwa-cli --features cpu-render,motion-query --test cpu_render --locked --offline -- --test-threads=1', linux)
+        export = 'cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11'
+        for target in ['--lib b1::cpu_render::tests::', '--bin nvwa-cli cpu_render::tests::',
+                       '--test belly_shape --test upper_arm_muscle', '--test cpu_render -- --test-threads=1']:
+            self.assertEqual(linux.count(export + ' ' + target + '\n'), 1, target)
+        for narrow in ['cargo check -p nvwa-runtime --locked --features cpu-render --lib --tests\n',
+                       'cargo check -p nvwa-cli --locked --features cpu-render,motion-query --all-targets\n']:
+            self.assertEqual(linux.count(narrow), 1, narrow)
         self.assertIn('"$(uname -s)" == Linux', linux)
         workflow = job((ROOT / '.github/workflows/ci.yml').read_text(), 'linux-shared')
         self.assertIn('timeout-minutes: 12', workflow)

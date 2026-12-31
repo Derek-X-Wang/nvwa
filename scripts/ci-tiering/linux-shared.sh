@@ -26,13 +26,18 @@ case "${1:-}" in
     ;;
   check)
     cargo check --workspace --locked --features nvwa-cli/motion-query,bevy/x11
+    # The export tests below build with the workspace feature union. Prove here
+    # that the export crates still compile on their own narrower features.
+    cargo check -p nvwa-runtime --locked --features cpu-render --lib --tests
+    cargo check -p nvwa-cli --locked --features cpu-render,motion-query --all-targets
     ;;
   workspace)
     cargo test --workspace --locked --features nvwa-cli/motion-query,bevy/x11
-    cargo test -p nvwa-runtime --locked --offline --features cpu-render --lib b1::cpu_render::tests::
-    cargo test -p nvwa-cli --locked --offline --features cpu-render,motion-query --bin nvwa-cli cpu_render::tests::
-    cargo test -p nvwa-cli --locked --offline --features cpu-render,motion-query --test belly_shape --test upper_arm_muscle
-    cargo test -p nvwa-cli --features cpu-render,motion-query --test cpu_render --locked --offline -- --test-threads=1
+    # One package selection and feature set, so third-party units are reused.
+    cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11 --lib b1::cpu_render::tests::
+    cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11 --bin nvwa-cli cpu_render::tests::
+    cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11 --test belly_shape --test upper_arm_muscle
+    cargo test --workspace --locked --offline --features nvwa-cli/motion-query,nvwa-cli/cpu-render,bevy/x11 --test cpu_render -- --test-threads=1
     # Product packages are formatted in portable. --all here also visits
     # admitted vendor path dependencies whose exact bytes must be retained.
     cargo fmt --manifest-path experiments/49-runtime-pose-parity/probe/Cargo.toml --package nvwa-runtime-pose-probe --check
