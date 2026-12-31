@@ -4,7 +4,8 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Write};
 
-pub(super) const USAGE: &str = "  render <work.json> --assets <root> --output <new-directory> [--width 1280 --height 720] [--mode silhouette|body-reference] [--subdivision original|level1] [--seconds <t>]\nCPU export: B1 motion or static waist/leg/upper-body/hip-contour/arm-proportions/chest-placement/hand-size/shoulder-form/forearm-form/upper-arm-muscle/experimental-belly-shape profile, saved static diagnostic pose, appearance none. Default silhouette retains body + garment. Body-reference restores clothing-hidden body triangles and renders only the fitted, posed body with fixed neutral shading; it is a PNG, not a 3D/animation export. Level 1 opt-in refines only the rendered body surface; Work and 3D export geometry are unchanged. Opt-in --seconds <t> requires --mode body-reference and an already-valid built-in B1 V2 reference-motion Work with appearance none and finite in-range time (no clamping).";
+pub(super) const USAGE: &str = "  render <work.json> --assets <root> --output <new-directory> [--width 1280 --height 720] [--mode silhouette|body-reference] [--subdivision original|level1] [--seconds <t>] [--framing saved|fit-body]\nCPU export: B1 motion or static waist/leg/upper-body/hip-contour/arm-proportions/chest-placement/hand-size/shoulder-form/forearm-form/upper-arm-muscle/experimental-belly-shape profile, saved static diagnostic pose, appearance none. Default silhouette retains body + garment. Body-reference restores clothing-hidden body triangles and renders only the fitted, posed body with fixed neutral shading; it is a PNG, not a 3D/animation export. Level 1 opt-in refines only the rendered body surface; Work and 3D export geometry are unchanged. Opt-in --seconds <t> requires --mode body-reference and an already-valid built-in B1 V2 reference-motion Work with appearance none and finite in-range time (no clamping). Framing defaults to saved on render to preserve legacy Works; opt-in --framing fit-body requires --mode body-reference.";
+pub(super) const BODY_REFERENCE_USAGE: &str = "  render-body-reference <work.json> --assets <root> --output <new-directory> [--width 1280 --height 720] [--subdivision original|level1] [--seconds <t>] [--framing fit-body|saved]\nBody-reference export with generic perspective framing default (~85% full projected body height, horizontal centering, edge margins, complete head/feet; wide spans reduce height first to stay uncropped) when no camera is deliberately chosen. Pass --framing saved to use the Work's saved perspective camera verbatim (matching render --mode body-reference). Work file, body geometry, pose, shading, and view orientation are unchanged.";
 fn sha(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -19,7 +20,64 @@ pub(super) fn capabilities(doc: &SceneDocument) -> serde_json::Value {
         && doc.reference_motion.is_some()
         && doc.character.appearance == CharacterAppearance::None
         && nvwa_runtime::validate_reference_motion_body_reference_work(doc, 0.0).is_ok();
-    serde_json::json!({"schema_version":1,"compiled":true,"mode":"silhouette","modes":["silhouette","body-reference"],"subdivision":"original","subdivisions":["original","level1"],"current_work_supported":nvwa_runtime::validate_export_work(doc).is_ok(),"reference_motion_seconds":{"opt_in_flag":"--seconds","mode":"body-reference","profile":nvwa_core::B1_CHARACTER_PROFILE_ID,"appearance":"none_only","current_work_supported":ref_seconds_supported,"duration_seconds":saved_duration,"clamping":false},"profile":"nvwa-mpfb-b1-motion-v2","profiles":["nvwa-mpfb-b1-motion-v2","nvwa-mpfb-b1-waist-v1","nvwa-mpfb-b1-legs-v1","nvwa-mpfb-b1-upper-body-v1","nvwa-mpfb-b1-hip-contour-v1","nvwa-mpfb-b1-arm-proportions-v1","nvwa-mpfb-b1-chest-placement-v1","nvwa-mpfb-b1-hand-size-v1","nvwa-mpfb-b1-shoulder-form-v1","nvwa-mpfb-b1-forearm-form-v1","nvwa-mpfb-b1-upper-arm-muscle-v1",nvwa_core::B1_BELLY_SHAPE_PROFILE_ID],"timeline":"empty_only","pose":"saved_diagnostic_pose","appearance":"none_only","camera":"saved_perspective","parts":["body","garment"],"dimensions_each":[64,2048],"output":"new_directory_work_png_receipt","not_rendered":["floor","lighting","materials","textures","hair","eyes","motion"],"usage":USAGE})
+    serde_json::json!({
+        "schema_version": 1,
+        "compiled": true,
+        "mode": "silhouette",
+        "modes": ["silhouette", "body-reference"],
+        "subdivision": "original",
+        "subdivisions": ["original", "level1"],
+        "framing": "saved",
+        "framings": ["saved", "fit-body"],
+        "current_work_supported": nvwa_runtime::validate_export_work(doc).is_ok(),
+        "body_reference_framing": {
+            "default_route": "render-body-reference",
+            "default_route_framing": "fit-body",
+            "render_flag": "--framing",
+            "render_default_framing": "saved",
+            "values": ["saved", "fit-body"],
+            "mode": "body-reference",
+            "target_height_fraction": 0.85,
+            "max_width_fraction": 0.85,
+            "width_limited_policy": "reduce_height_first_keep_uncropped",
+            "provenance_rule": "route_or_flag_only_never_stage_camera_default_value_equality",
+            "legacy_work_limit": "work_schema_4_stage_camera_lacks_explicit_vs_default_provenance_so_render_without_framing_preserves_saved_camera",
+            "usage": BODY_REFERENCE_USAGE
+        },
+        "reference_motion_seconds": {
+            "opt_in_flag": "--seconds",
+            "mode": "body-reference",
+            "profile": nvwa_core::B1_CHARACTER_PROFILE_ID,
+            "appearance": "none_only",
+            "current_work_supported": ref_seconds_supported,
+            "duration_seconds": saved_duration,
+            "clamping": false
+        },
+        "profile": "nvwa-mpfb-b1-motion-v2",
+        "profiles": [
+            "nvwa-mpfb-b1-motion-v2",
+            "nvwa-mpfb-b1-waist-v1",
+            "nvwa-mpfb-b1-legs-v1",
+            "nvwa-mpfb-b1-upper-body-v1",
+            "nvwa-mpfb-b1-hip-contour-v1",
+            "nvwa-mpfb-b1-arm-proportions-v1",
+            "nvwa-mpfb-b1-chest-placement-v1",
+            "nvwa-mpfb-b1-hand-size-v1",
+            "nvwa-mpfb-b1-shoulder-form-v1",
+            "nvwa-mpfb-b1-forearm-form-v1",
+            "nvwa-mpfb-b1-upper-arm-muscle-v1",
+            nvwa_core::B1_BELLY_SHAPE_PROFILE_ID
+        ],
+        "timeline": "empty_only",
+        "pose": "saved_diagnostic_pose",
+        "appearance": "none_only",
+        "camera": "saved_perspective",
+        "parts": ["body", "garment"],
+        "dimensions_each": [64, 2048],
+        "output": "new_directory_work_png_receipt",
+        "not_rendered": ["floor", "lighting", "materials", "textures", "hair", "eyes", "motion"],
+        "usage": USAGE
+    })
 }
 
 fn assets(doc: &SceneDocument, root: &Path) -> Result<BTreeMap<String, Vec<u8>>, CoreError> {
@@ -60,6 +118,12 @@ fn assets(doc: &SceneDocument, root: &Path) -> Result<BTreeMap<String, Vec<u8>>,
     Ok(bytes)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FramingSelection {
+    SavedCamera,
+    FitBody { provenance: &'static str },
+}
+
 struct Options {
     work: PathBuf,
     assets: PathBuf,
@@ -69,6 +133,7 @@ struct Options {
     body_reference: bool,
     level1: bool,
     seconds: Option<String>,
+    framing: FramingSelection,
 }
 
 fn saved_reference_motion_duration(
@@ -170,6 +235,7 @@ fn options(args: &[String]) -> Result<Options, CoreError> {
             "--mode",
             "--subdivision",
             "--seconds",
+            "--framing",
         ],
         USAGE,
     )?;
@@ -191,6 +257,27 @@ fn options(args: &[String]) -> Result<Options, CoreError> {
             "Only original and level1 subdivision are supported",
         ));
     }
+    let body_reference = opts.get("--mode") == Some(&"body-reference");
+    let framing = match opts.get("--framing").copied() {
+        None | Some("saved") => FramingSelection::SavedCamera,
+        Some("fit-body") => {
+            if !body_reference {
+                return Err(error(
+                    "unsupported_render",
+                    "--framing fit-body is only supported with --mode body-reference",
+                ));
+            }
+            FramingSelection::FitBody {
+                provenance: "explicit_cli_flag",
+            }
+        }
+        Some(_) => {
+            return Err(error(
+                "unsupported_render",
+                "Only saved and fit-body framing are supported",
+            ));
+        }
+    };
     let dimensions = |key, default| -> Result<u32, CoreError> {
         let n = opts
             .get(key)
@@ -203,7 +290,6 @@ fn options(args: &[String]) -> Result<Options, CoreError> {
         }
         Ok(n)
     };
-    let body_reference = opts.get("--mode") == Some(&"body-reference");
     let seconds = match opts.get("--seconds") {
         None => None,
         Some(raw) => {
@@ -226,6 +312,79 @@ fn options(args: &[String]) -> Result<Options, CoreError> {
         body_reference,
         level1: opts.get("--subdivision") == Some(&"level1"),
         seconds,
+        framing,
+    })
+}
+
+fn body_reference_options(args: &[String]) -> Result<Options, CoreError> {
+    let usage = || error("usage", BODY_REFERENCE_USAGE);
+    let work = args.get(1).ok_or_else(usage)?.into();
+    let opts = option_pairs(
+        &args[2..],
+        &[
+            "--assets",
+            "--output",
+            "--width",
+            "--height",
+            "--subdivision",
+            "--seconds",
+            "--framing",
+        ],
+        BODY_REFERENCE_USAGE,
+    )?;
+    if opts
+        .get("--subdivision")
+        .is_some_and(|v| !matches!(*v, "original" | "level1"))
+    {
+        return Err(error(
+            "unsupported_render",
+            "Only original and level1 subdivision are supported",
+        ));
+    }
+    let framing = match opts.get("--framing").copied() {
+        None => FramingSelection::FitBody {
+            provenance: "implicit_route_default",
+        },
+        Some("fit-body") => FramingSelection::FitBody {
+            provenance: "explicit_cli_flag",
+        },
+        Some("saved") => FramingSelection::SavedCamera,
+        Some(_) => {
+            return Err(error(
+                "unsupported_render",
+                "Only saved and fit-body framing are supported",
+            ));
+        }
+    };
+    let dimensions = |key, default| -> Result<u32, CoreError> {
+        let n = opts
+            .get(key)
+            .map_or(Ok(default), |s| s.parse::<u32>().map_err(|_| usage()))?;
+        if !(64..=2048).contains(&n) {
+            return Err(error(
+                "out_of_range",
+                "Width and height must each be 64..=2048",
+            ));
+        }
+        Ok(n)
+    };
+    let seconds = match opts.get("--seconds") {
+        None => None,
+        Some(raw) => {
+            parse_requested_seconds(raw)?;
+            Some((*raw).to_owned())
+        }
+    };
+    Ok(Options {
+        work,
+        assets: (*opts.get("--assets").ok_or_else(usage)?).into(),
+        output: (*opts.get("--output").ok_or_else(usage)?).into(),
+        width: dimensions("--width", 1280)?,
+        height: dimensions("--height", 720)?,
+        body_reference: true,
+        level1: opts.get("--subdivision") == Some(&"level1"),
+        seconds,
+        framing,
     })
 }
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
@@ -383,7 +542,14 @@ fn ensure_new_output(output: &Path) -> Result<(), CoreError> {
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
-    let opts = options(args)?;
+    run_with_options(options(args)?)
+}
+
+pub(super) fn run_body_reference(args: &[String]) -> Result<(), CoreError> {
+    run_with_options(body_reference_options(args)?)
+}
+
+fn run_with_options(opts: Options) -> Result<(), CoreError> {
     ensure_new_output(&opts.output)?;
     let raw = read(&opts.work)?;
     let doc = SceneDocument::from_json(&raw)?;
@@ -412,7 +578,17 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
         .map(|(path, bytes)| (path.clone(), sha(bytes)))
         .collect();
     let started = std::time::Instant::now();
-    let image = if let Some((_, effective_seconds)) = sampled_seconds {
+    let image = if let FramingSelection::FitBody { .. } = opts.framing {
+        nvwa_runtime::render_body_reference_with_framing(
+            &doc,
+            bytes,
+            opts.width,
+            opts.height,
+            opts.level1,
+            sampled_seconds.map(|(_, effective_seconds)| effective_seconds),
+            nvwa_runtime::BodyReferenceFraming::FitBody,
+        )
+    } else if let Some((_, effective_seconds)) = sampled_seconds {
         if opts.level1 {
             nvwa_runtime::render_body_reference_level1_at(
                 &doc,
@@ -476,6 +652,41 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
         receipt["body_topology"] =
             "full_fitted_body_restored_clothing_hidden_triangles_same_skinned_frame".into();
         receipt["scope"] = "Static full-body image reference from actual fitted and posed B1 body; no garment, no 3D mesh export, no continuous-animation or artistic-quality certification".into();
+    }
+    if let (FramingSelection::FitBody { provenance }, Some(report)) = (opts.framing, image.framing)
+    {
+        receipt["effective_camera"] = serde_json::json!({
+            "azimuth_degrees": doc.stage.camera.azimuth_degrees,
+            "elevation_degrees": doc.stage.camera.elevation_degrees,
+            "fov_degrees": doc.stage.camera.fov_degrees,
+            "translation": report.camera_translation,
+            "target": report.target_point,
+            "distance": report.distance,
+            "framing": "fit_body"
+        });
+        receipt["framing"] = serde_json::json!({
+            "mode": "fit_body",
+            "provenance": provenance,
+            "target_height_fraction": report.target_height_fraction,
+            "max_width_fraction": report.max_width_fraction,
+            "achieved_height_fraction": report.achieved_height_fraction,
+            "achieved_width_fraction": report.achieved_width_fraction,
+            "horizontal_center_ndc": report.horizontal_center_ndc,
+            "vertical_center_ndc": report.vertical_center_ndc,
+            "ndc_bounds": {
+                "min_x": report.min_ndc_x,
+                "max_x": report.max_ndc_x,
+                "min_y": report.min_ndc_y,
+                "max_y": report.max_ndc_y
+            },
+            "margins": {
+                "top": report.top_margin_fraction,
+                "bottom": report.bottom_margin_fraction,
+                "left": report.left_margin_fraction,
+                "right": report.right_margin_fraction
+            },
+            "width_limited": report.width_limited
+        });
     }
     if opts.level1 {
         receipt["renderer"] = if opts.body_reference {
@@ -757,6 +968,133 @@ mod tests {
         ] {
             assert!(options(&args(s)).is_err());
         }
+    }
+
+    #[test]
+    fn body_reference_framing_options_and_discovery_provenance() {
+        fn args(s: &str) -> Vec<String> {
+            s.split_whitespace().map(str::to_owned).collect()
+        }
+        // Legacy `render` route defaults to saved camera even for body-reference.
+        assert_eq!(
+            options(&args(
+                "render a --assets b --output c --mode body-reference"
+            ))
+            .unwrap()
+            .framing,
+            FramingSelection::SavedCamera
+        );
+        assert_eq!(
+            options(&args(
+                "render a --assets b --output c --mode body-reference --framing saved"
+            ))
+            .unwrap()
+            .framing,
+            FramingSelection::SavedCamera
+        );
+        assert_eq!(
+            options(&args(
+                "render a --assets b --output c --mode body-reference --framing fit-body"
+            ))
+            .unwrap()
+            .framing,
+            FramingSelection::FitBody {
+                provenance: "explicit_cli_flag"
+            }
+        );
+        for (s, code) in [
+            (
+                "render a --assets b --output c --framing fit-body",
+                "unsupported_render",
+            ),
+            (
+                "render a --assets b --output c --mode silhouette --framing fit-body",
+                "unsupported_render",
+            ),
+            (
+                "render a --assets b --output c --mode body-reference --framing auto",
+                "unsupported_render",
+            ),
+            (
+                "render a --assets b --output c --mode body-reference --framing fit-body --framing fit-body",
+                "usage",
+            ),
+        ] {
+            assert_eq!(options(&args(s)).err().unwrap().code, code, "{s}");
+        }
+        // Distinguishable `render-body-reference` route defaults to generic fit-body.
+        let implicit =
+            body_reference_options(&args("render-body-reference a --assets b --output c")).unwrap();
+        assert!(implicit.body_reference);
+        assert_eq!(
+            implicit.framing,
+            FramingSelection::FitBody {
+                provenance: "implicit_route_default"
+            }
+        );
+        assert_eq!(
+            body_reference_options(&args(
+                "render-body-reference a --assets b --output c --framing fit-body"
+            ))
+            .unwrap()
+            .framing,
+            FramingSelection::FitBody {
+                provenance: "explicit_cli_flag"
+            }
+        );
+        assert_eq!(
+            body_reference_options(&args(
+                "render-body-reference a --assets b --output c --framing saved"
+            ))
+            .unwrap()
+            .framing,
+            FramingSelection::SavedCamera
+        );
+        assert_eq!(
+            body_reference_options(&args(
+                "render-body-reference a --assets b --output c --seconds 1.5 --subdivision level1"
+            ))
+            .unwrap()
+            .seconds
+            .as_deref(),
+            Some("1.5")
+        );
+        for (s, code) in [
+            (
+                "render-body-reference a --assets b --output c --mode silhouette",
+                "usage",
+            ),
+            (
+                "render-body-reference a --assets b --output c --framing auto",
+                "unsupported_render",
+            ),
+            (
+                "render-body-reference a --assets b --output c --framing saved --framing saved",
+                "usage",
+            ),
+        ] {
+            assert_eq!(
+                body_reference_options(&args(s)).err().unwrap().code,
+                code,
+                "{s}"
+            );
+        }
+        let doc = SceneDocument::from_profile(CharacterProfile::b1_character()).unwrap();
+        let caps = capabilities(&doc);
+        assert_eq!(caps["framing"], "saved");
+        assert_eq!(caps["framings"], serde_json::json!(["saved", "fit-body"]));
+        assert_eq!(
+            caps["body_reference_framing"]["default_route"],
+            "render-body-reference"
+        );
+        assert_eq!(
+            caps["body_reference_framing"]["default_route_framing"],
+            "fit-body"
+        );
+        assert_eq!(
+            caps["body_reference_framing"]["render_default_framing"],
+            "saved"
+        );
     }
 
     #[test]

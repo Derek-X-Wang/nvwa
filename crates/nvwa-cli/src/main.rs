@@ -710,6 +710,15 @@ fn run(args: &[String]) -> Result<(), CoreError> {
                 "Rebuild nvwa-cli with --features cpu-render to enable windowless silhouette export",
             ));
         }
+        "render-body-reference" => {
+            #[cfg(feature = "cpu-render")]
+            return cpu_render::run_body_reference(args);
+            #[cfg(not(feature = "cpu-render"))]
+            return Err(CoreError::new(
+                "feature_unavailable",
+                "Rebuild nvwa-cli with --features cpu-render to enable windowless body-reference export",
+            ));
+        }
         "export-fixture-glb" => {
             #[cfg(all(feature = "cpu-render", feature = "motion-query"))]
             return cpu_render::run_fixture_glb(args);
@@ -998,6 +1007,8 @@ fn run(args: &[String]) -> Result<(), CoreError> {
             )?;
             #[cfg(feature = "cpu-render")]
             respond(cpu_render::USAGE)?;
+            #[cfg(feature = "cpu-render")]
+            respond(cpu_render::BODY_REFERENCE_USAGE)?;
             #[cfg(feature = "cpu-render")]
             respond(cpu_render::GLB_USAGE)?;
             #[cfg(all(feature = "cpu-render", feature = "motion-query"))]
