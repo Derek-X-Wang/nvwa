@@ -1596,4 +1596,163 @@ fn body_reference_samples_v2_reference_motion_at_exact_seconds_and_rejects_inval
         "unsupported_render",
     );
     assert!(!refused.exists());
+
+    // Fractional saved duration (3.1s) and fractional angle/pelvis offset (0.3s):
+    // saved endpoint 3.1 must round-trip after save/reopen, decimal overshoots
+    // (3.10000001, 3.20000001, 3.00000001) must reject before output, and
+    // receipt `seconds`/`effective_seconds`/`evaluated_reference_pose` must match
+    // `reference-pose` numerically on fractional values.
+    let motion_31_path = t.0.join("05-motion-31.json");
+    let reopened_31_path = t.0.join("06-reopened-31.json");
+    let cmd_motion_31 = t.0.join("cmd-motion-31.json");
+    std::fs::write(
+        &cmd_motion_31,
+        serde_json::json!({
+            "command_id": "v2-seated-31",
+            "expected_revision": 1,
+            "command": {
+                "type": "set_reference_motion",
+                "motion": {
+                    "duration_seconds": 3.1,
+                    "rotations": {
+                        "thigh_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 0.3, "degrees": -10.1}, {"seconds": 3.1, "degrees": -85.1}]},
+                        "thigh_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 0.3, "degrees": -10.1}, {"seconds": 3.1, "degrees": -85.1}]},
+                        "calf_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 0.3, "degrees": 10.1}, {"seconds": 3.1, "degrees": 85.1}]},
+                        "calf_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 0.3, "degrees": 10.1}, {"seconds": 3.1, "degrees": 85.1}]}
+                    },
+                    "pelvis_offsets": [
+                        {"seconds": 0.0, "offset_metres": [0.0, 0.0, 0.0]},
+                        {"seconds": 0.3, "offset_metres": [0.0, -0.1, 0.0]},
+                        {"seconds": 3.1, "offset_metres": [0.0, -0.1, 0.0]}
+                    ]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        cli(&[
+            "apply",
+            neutral_path.to_str().unwrap(),
+            cmd_motion_31.to_str().unwrap(),
+            motion_31_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    assert!(
+        cli(&[
+            "save",
+            motion_31_path.to_str().unwrap(),
+            reopened_31_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    assert_eq!(
+        std::fs::read(&motion_31_path).unwrap(),
+        std::fs::read(&reopened_31_path).unwrap()
+    );
+
+    for (sample, label) in [("0.3", "sampled-31-at-03"), ("3.1", "sampled-31-at-31")] {
+        let query: Value = serde_json::from_slice(
+            &cli(&["reference-pose", reopened_31_path.to_str().unwrap(), sample]).stdout,
+        )
+        .unwrap();
+        let rec = success(render_at(
+            &reopened_31_path,
+            &t.0.join(label),
+            "body-reference",
+            Some(sample),
+        ));
+        assert_eq!(rec["requested_seconds"], sample.parse::<f64>().unwrap());
+        assert_eq!(rec["seconds"], query["seconds"]);
+        assert_eq!(rec["effective_seconds"], query["seconds"]);
+        assert_eq!(rec["evaluated_reference_pose"], query["pose"]);
+        assert_ne!(rec["geometry_sha256"], neutral_rec["geometry_sha256"]);
+    }
+    reject(
+        render_at(
+            &reopened_31_path,
+            &refused,
+            "body-reference",
+            Some("3.10000001"),
+        ),
+        "out_of_range",
+    );
+    assert!(!refused.exists());
+    reject(
+        render_at(
+            &reopened_path,
+            &refused,
+            "body-reference",
+            Some("3.00000001"),
+        ),
+        "out_of_range",
+    );
+    assert!(!refused.exists());
+
+    // Saved 3.2s widens above 3.2 in f64; exact 3.2 accepts and 3.20000001 rejects.
+    let motion_32_path = t.0.join("07-motion-32.json");
+    let cmd_motion_32 = t.0.join("cmd-motion-32.json");
+    std::fs::write(
+        &cmd_motion_32,
+        serde_json::json!({
+            "command_id": "v2-seated-32",
+            "expected_revision": 1,
+            "command": {
+                "type": "set_reference_motion",
+                "motion": {
+                    "duration_seconds": 3.2,
+                    "rotations": {
+                        "thigh_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 3.2, "degrees": -85.0}]},
+                        "thigh_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 3.2, "degrees": -85.0}]},
+                        "calf_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 3.2, "degrees": 85.0}]},
+                        "calf_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 3.2, "degrees": 85.0}]}
+                    },
+                    "pelvis_offsets": [
+                        {"seconds": 0.0, "offset_metres": [0.0, 0.0, 0.0]},
+                        {"seconds": 3.2, "offset_metres": [0.0, 0.0, 0.0]}
+                    ]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        cli(&[
+            "apply",
+            neutral_path.to_str().unwrap(),
+            cmd_motion_32.to_str().unwrap(),
+            motion_32_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    let query_32: Value = serde_json::from_slice(
+        &cli(&["reference-pose", motion_32_path.to_str().unwrap(), "3.2"]).stdout,
+    )
+    .unwrap();
+    let rec_32 = success(render_at(
+        &motion_32_path,
+        &t.0.join("sampled-32-at-32"),
+        "body-reference",
+        Some("3.2"),
+    ));
+    assert_eq!(rec_32["requested_seconds"], 3.2);
+    assert_eq!(rec_32["seconds"], query_32["seconds"]);
+    assert_eq!(rec_32["effective_seconds"], query_32["seconds"]);
+    assert_eq!(rec_32["evaluated_reference_pose"], query_32["pose"]);
+    reject(
+        render_at(
+            &motion_32_path,
+            &refused,
+            "body-reference",
+            Some("3.20000001"),
+        ),
+        "out_of_range",
+    );
+    assert!(!refused.exists());
 }

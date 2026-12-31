@@ -66,7 +66,48 @@ struct Options {
     height: u32,
     body_reference: bool,
     level1: bool,
-    seconds: Option<f64>,
+    seconds: Option<String>,
+}
+
+fn parse_requested_seconds(raw: &str) -> Result<f64, CoreError> {
+    let parsed = raw.parse::<f64>().map_err(|_| error("usage", USAGE))?;
+    if !parsed.is_finite() || parsed.is_sign_negative() {
+        return Err(error(
+            "out_of_range",
+            "Sample time must be finite and within the saved reference motion range",
+        ));
+    }
+    Ok(parsed)
+}
+
+fn resolve_sample_seconds(raw: &str, duration: f32) -> Result<(f64, f32), CoreError> {
+    let requested = parse_requested_seconds(raw)?;
+    // Compare CLI decimal input against the canonical shortest-decimal f32
+    // duration written by SceneDocument::to_json so saved endpoints like 3.1
+    // round-trip while decimal overshoots like 3.20000001 or 3.00000001 reject.
+    let canonical_duration = duration
+        .to_string()
+        .parse::<f64>()
+        .map_err(|e| error("out_of_range", e))?;
+    if !canonical_duration.is_finite() || requested > canonical_duration {
+        return Err(error(
+            "out_of_range",
+            format!("Sample time must be within 0..={duration} seconds"),
+        ));
+    }
+    // Parse directly to f32 from the CLI string to match `reference-pose`
+    // without f64->f32 double rounding.
+    let effective = raw.parse::<f32>().map_err(|_| error("usage", USAGE))?;
+    if !effective.is_finite()
+        || effective.is_sign_negative()
+        || !(0.0..=duration).contains(&effective)
+    {
+        return Err(error(
+            "out_of_range",
+            format!("Sample time must be within 0..={duration} seconds"),
+        ));
+    }
+    Ok((requested, effective))
 }
 fn option_pairs<'a>(
     args: &'a [String],
@@ -135,14 +176,8 @@ fn options(args: &[String]) -> Result<Options, CoreError> {
     let seconds = match opts.get("--seconds") {
         None => None,
         Some(raw) => {
-            let parsed = raw.parse::<f64>().map_err(|_| usage())?;
-            if !parsed.is_finite() || parsed.is_sign_negative() {
-                return Err(error(
-                    "out_of_range",
-                    "Sample time must be finite and within the saved reference motion range",
-                ));
-            }
-            Some(parsed)
+            parse_requested_seconds(raw)?;
+            Some((*raw).to_owned())
         }
     };
     if seconds.is_some() && !body_reference {
@@ -322,7 +357,7 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
     let raw = read(&opts.work)?;
     let doc = SceneDocument::from_json(&raw)?;
     let requested: serde_json::Value = serde_json::from_str(&raw).map_err(|e| error("parse", e))?;
-    let sampled_seconds = if let Some(requested_seconds) = opts.seconds {
+    let sampled_seconds = if let Some(ref raw_seconds) = opts.seconds {
         if doc.profile != CharacterProfile::b1_character()
             || doc.reference_motion.is_none()
             || doc.character.appearance != CharacterAppearance::None
@@ -337,19 +372,7 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
             .as_ref()
             .expect("checked reference motion")
             .duration_seconds;
-        if requested_seconds > f64::from(duration) {
-            return Err(error(
-                "out_of_range",
-                format!("Sample time must be within 0..={duration} seconds"),
-            ));
-        }
-        let effective_seconds = requested_seconds as f32;
-        if !effective_seconds.is_finite() || !(0.0..=duration).contains(&effective_seconds) {
-            return Err(error(
-                "out_of_range",
-                format!("Sample time must be within 0..={duration} seconds"),
-            ));
-        }
+        let (requested_seconds, effective_seconds) = resolve_sample_seconds(raw_seconds, duration)?;
         nvwa_runtime::validate_reference_motion_body_reference_work(&doc, effective_seconds)
             .map_err(|e| error("unsupported_render", e))?;
         Some((requested_seconds, effective_seconds))
@@ -445,17 +468,15 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
     }
     if let Some((requested_seconds, effective_seconds)) = sampled_seconds {
         let evaluated_pose = doc.reference_pose_at(effective_seconds)?;
-        let evaluated_pose_json =
-            serde_json::to_string(&evaluated_pose).map_err(|e| error("serialize", e))?;
-        let evaluated_pose_value: serde_json::Value =
-            serde_json::from_str(&evaluated_pose_json).map_err(|e| error("serialize", e))?;
         receipt["diagnostic_pose"] = serde_json::Value::Null;
         receipt["pose_source"] = "sampled_reference_motion".into();
         receipt["clip_id"] = nvwa_core::reference_motion::REFERENCE_CLIP_ID.into();
         receipt["seconds"] = serde_json::json!(effective_seconds);
         receipt["requested_seconds"] = serde_json::json!(requested_seconds);
         receipt["effective_seconds"] = serde_json::json!(effective_seconds);
-        receipt["evaluated_reference_pose"] = evaluated_pose_value;
+        // Serialize typed f32 fields directly via serde_json::json! so
+        // `evaluated_reference_pose` matches `reference-pose`'s exact JSON contract.
+        receipt["evaluated_reference_pose"] = serde_json::json!(evaluated_pose);
         receipt["not_rendered"] = serde_json::json!([
             "floor",
             "lighting",
@@ -646,16 +667,18 @@ mod tests {
                 "render a --assets b --output c --mode body-reference --seconds 1.5"
             ))
             .unwrap()
-            .seconds,
-            Some(1.5)
+            .seconds
+            .as_deref(),
+            Some("1.5")
         );
         assert_eq!(
             options(&args(
                 "render a --assets b --output c --mode body-reference --seconds 0"
             ))
             .unwrap()
-            .seconds,
-            Some(0.0)
+            .seconds
+            .as_deref(),
+            Some("0")
         );
         for (s, code) in [
             (
@@ -707,6 +730,40 @@ mod tests {
             "render a --assets b --output c --unknown x",
         ] {
             assert!(options(&args(s)).is_err());
+        }
+    }
+
+    #[test]
+    fn resolve_sample_seconds_preserves_saved_endpoints_and_rejects_overshoot() {
+        for (raw, duration, expected_req, expected_eff) in [
+            ("0", 3.1_f32, 0.0_f64, 0.0_f32),
+            ("0.3", 3.1_f32, 0.3_f64, 0.3_f32),
+            ("3.1", 3.1_f32, 3.1_f64, 3.1_f32),
+            ("0", 3.2_f32, 0.0_f64, 0.0_f32),
+            ("3.2", 3.2_f32, 3.2_f64, 3.2_f32),
+            ("3.0", 3.0_f32, 3.0_f64, 3.0_f32),
+        ] {
+            let (req, eff) = resolve_sample_seconds(raw, duration).unwrap();
+            assert_eq!(req, expected_req, "{raw} on {duration}");
+            assert_eq!(eff, expected_eff, "{raw} on {duration}");
+        }
+        for (raw, duration) in [
+            ("3.10000001", 3.1_f32),
+            ("3.1000001", 3.1_f32),
+            ("3.20000001", 3.2_f32),
+            ("3.200000047683716", 3.2_f32),
+            ("3.00000001", 3.0_f32),
+            ("-0.0", 3.1_f32),
+            ("-0.00000001", 3.1_f32),
+            ("NaN", 3.1_f32),
+            ("inf", 3.1_f32),
+            ("-inf", 3.1_f32),
+        ] {
+            assert_eq!(
+                resolve_sample_seconds(raw, duration).unwrap_err().code,
+                "out_of_range",
+                "{raw} on {duration}"
+            );
         }
     }
 
