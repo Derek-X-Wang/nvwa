@@ -764,6 +764,77 @@ fn hip_contour_export_is_discoverable_as_supported() {
 }
 
 #[test]
+fn hip_contour_multi_target_body_reference_repeats_geometry_across_runs_and_views() {
+    let trial = Trial::new();
+    let render_small = |work: &Path, out: &Path| {
+        let _slot = render_slot();
+        let root = assets();
+        Command::new(env!("CARGO_BIN_EXE_nvwa-cli"))
+            .args([
+                "render".as_ref(),
+                work,
+                "--assets".as_ref(),
+                root.as_path(),
+                "--output".as_ref(),
+                out,
+                "--width".as_ref(),
+                "64".as_ref(),
+                "--height".as_ref(),
+                "64".as_ref(),
+                "--mode".as_ref(),
+                "body-reference".as_ref(),
+            ])
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap()
+    };
+    let mut doc =
+        SceneDocument::from_profile(CharacterProfile::b1_character_hip_contour()).unwrap();
+    doc.stage.camera.azimuth_degrees = 0.0;
+    doc.stage.camera.elevation_degrees = 0.0;
+    let neutral = success(render_small(
+        &trial.work("v8-neutral", &doc),
+        &trial.0.join("v8-neutral"),
+    ));
+    for key in ["waist_circumference", "hip_width", "hip_depth"] {
+        doc.character.parameters.insert(key.into(), 0.75);
+    }
+    let shaped_front = trial.work("v8-shaped-front", &doc);
+    let first = success(render_small(&shaped_front, &trial.0.join("v8-shaped-1")));
+    assert_eq!(first["mode"], "body_reference");
+    assert_eq!(first["profile"], "nvwa-mpfb-b1-hip-contour-v1");
+    assert_eq!(first["width"], 64);
+    assert_eq!(first["height"], 64);
+    assert_eq!(first["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(first["parts"][0][0], "body");
+    assert!(first["covered_pixels"].as_u64().unwrap() > 0);
+    assert_eq!(first["parameters"]["waist_circumference"], 0.75);
+    assert_eq!(first["parameters"]["hip_width"], 0.75);
+    assert_eq!(first["parameters"]["hip_depth"], 0.75);
+    assert_ne!(first["geometry_sha256"], neutral["geometry_sha256"]);
+    assert_ne!(first["png_sha256"], neutral["png_sha256"]);
+    for run in 2..=4 {
+        let repeat = success(render_small(
+            &shaped_front,
+            &trial.0.join(format!("v8-shaped-{run}")),
+        ));
+        assert_eq!(repeat["work_sha256"], first["work_sha256"]);
+        assert_eq!(repeat["geometry_sha256"], first["geometry_sha256"]);
+        assert_eq!(repeat["pixels_sha256"], first["pixels_sha256"]);
+        assert_eq!(repeat["png_sha256"], first["png_sha256"]);
+    }
+    doc.stage.camera.azimuth_degrees = 90.0;
+    let side = success(render_small(
+        &trial.work("v8-shaped-side", &doc),
+        &trial.0.join("v8-shaped-side"),
+    ));
+    assert_eq!(side["camera"]["azimuth_degrees"], 90.0);
+    assert_eq!(side["geometry_sha256"], first["geometry_sha256"]);
+    assert_ne!(side["png_sha256"], first["png_sha256"]);
+}
+
+#[test]
 fn arm_proportions_change_actual_front_side_and_elbow_render() {
     let trial = Trial::new();
     let mut previous =
