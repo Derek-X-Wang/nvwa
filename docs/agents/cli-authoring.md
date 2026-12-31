@@ -266,6 +266,16 @@ exports do not reclaim it. This concerns complete-file visibility, not
 power-loss durability.
 This is a silhouette reference mode, not appearance/PBR or motion acceptance.
 
+For an already-valid built-in B1 V2 (`nvwa-mpfb-b1-motion-v2`) Work with a saved
+`reference_motion` and `appearance: none`, opt-in `--mode body-reference --seconds <t>`
+samples one exact paused frame through the production rig and skin evaluator without
+clamping. Omitting `--seconds` retains the existing static diagnostic-pose contract and
+refuses non-empty timelines. `--seconds` requires `--mode body-reference`, a finite time
+within `0..=duration_seconds`, and rejects before output creation on static, authored-clip,
+non-V2, or appearance-bearing Works. The opted-in receipt records
+`pose_source: "sampled_reference_motion"`, `requested_seconds`, `effective_seconds`,
+`clip_id`, and `evaluated_reference_pose`, with no chair/contact or motion-quality claim.
+
 ### Optional authored fixture GLB export
 
 Build the CLI with both `cpu-render,motion-query` features to enable

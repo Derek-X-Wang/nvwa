@@ -4,7 +4,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Write};
 
-pub(super) const USAGE: &str = "  render <work.json> --assets <root> --output <new-directory> [--width 1280 --height 720] [--mode silhouette|body-reference] [--subdivision original|level1]\nCPU export: B1 motion or static waist/leg/upper-body/hip-contour/arm-proportions/chest-placement/hand-size/shoulder-form/forearm-form/upper-arm-muscle/experimental-belly-shape profile, saved static diagnostic pose, appearance none. Default silhouette retains body + garment. Body-reference restores clothing-hidden body triangles and renders only the fitted, posed body with fixed neutral shading; it is a PNG, not a 3D/animation export. Level 1 opt-in refines only the rendered body surface; Work and 3D export geometry are unchanged.";
+pub(super) const USAGE: &str = "  render <work.json> --assets <root> --output <new-directory> [--width 1280 --height 720] [--mode silhouette|body-reference] [--subdivision original|level1] [--seconds <t>]\nCPU export: B1 motion or static waist/leg/upper-body/hip-contour/arm-proportions/chest-placement/hand-size/shoulder-form/forearm-form/upper-arm-muscle/experimental-belly-shape profile, saved static diagnostic pose, appearance none. Default silhouette retains body + garment. Body-reference restores clothing-hidden body triangles and renders only the fitted, posed body with fixed neutral shading; it is a PNG, not a 3D/animation export. Level 1 opt-in refines only the rendered body surface; Work and 3D export geometry are unchanged. Opt-in --seconds <t> requires --mode body-reference and an already-valid built-in B1 V2 reference-motion Work with appearance none and finite in-range time (no clamping).";
 fn sha(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -13,7 +13,11 @@ fn error(code: &str, e: impl std::fmt::Display) -> CoreError {
 }
 
 pub(super) fn capabilities(doc: &SceneDocument) -> serde_json::Value {
-    serde_json::json!({"schema_version":1,"compiled":true,"mode":"silhouette","modes":["silhouette","body-reference"],"subdivision":"original","subdivisions":["original","level1"],"current_work_supported":nvwa_runtime::validate_export_work(doc).is_ok(),"profile":"nvwa-mpfb-b1-motion-v2","profiles":["nvwa-mpfb-b1-motion-v2","nvwa-mpfb-b1-waist-v1","nvwa-mpfb-b1-legs-v1","nvwa-mpfb-b1-upper-body-v1","nvwa-mpfb-b1-hip-contour-v1","nvwa-mpfb-b1-arm-proportions-v1","nvwa-mpfb-b1-chest-placement-v1","nvwa-mpfb-b1-hand-size-v1","nvwa-mpfb-b1-shoulder-form-v1","nvwa-mpfb-b1-forearm-form-v1","nvwa-mpfb-b1-upper-arm-muscle-v1",nvwa_core::B1_BELLY_SHAPE_PROFILE_ID],"timeline":"empty_only","pose":"saved_diagnostic_pose","appearance":"none_only","camera":"saved_perspective","parts":["body","garment"],"dimensions_each":[64,2048],"output":"new_directory_work_png_receipt","not_rendered":["floor","lighting","materials","textures","hair","eyes","motion"],"usage":USAGE})
+    let ref_seconds_supported = doc.profile == CharacterProfile::b1_character()
+        && doc.reference_motion.is_some()
+        && doc.character.appearance == CharacterAppearance::None
+        && nvwa_runtime::validate_reference_motion_body_reference_work(doc, 0.0).is_ok();
+    serde_json::json!({"schema_version":1,"compiled":true,"mode":"silhouette","modes":["silhouette","body-reference"],"subdivision":"original","subdivisions":["original","level1"],"current_work_supported":nvwa_runtime::validate_export_work(doc).is_ok(),"reference_motion_seconds":{"opt_in_flag":"--seconds","mode":"body-reference","profile":nvwa_core::B1_CHARACTER_PROFILE_ID,"appearance":"none_only","current_work_supported":ref_seconds_supported,"duration_seconds":doc.reference_motion.as_ref().map(|m| m.duration_seconds),"clamping":false},"profile":"nvwa-mpfb-b1-motion-v2","profiles":["nvwa-mpfb-b1-motion-v2","nvwa-mpfb-b1-waist-v1","nvwa-mpfb-b1-legs-v1","nvwa-mpfb-b1-upper-body-v1","nvwa-mpfb-b1-hip-contour-v1","nvwa-mpfb-b1-arm-proportions-v1","nvwa-mpfb-b1-chest-placement-v1","nvwa-mpfb-b1-hand-size-v1","nvwa-mpfb-b1-shoulder-form-v1","nvwa-mpfb-b1-forearm-form-v1","nvwa-mpfb-b1-upper-arm-muscle-v1",nvwa_core::B1_BELLY_SHAPE_PROFILE_ID],"timeline":"empty_only","pose":"saved_diagnostic_pose","appearance":"none_only","camera":"saved_perspective","parts":["body","garment"],"dimensions_each":[64,2048],"output":"new_directory_work_png_receipt","not_rendered":["floor","lighting","materials","textures","hair","eyes","motion"],"usage":USAGE})
 }
 
 fn assets(doc: &SceneDocument, root: &Path) -> Result<BTreeMap<String, Vec<u8>>, CoreError> {
@@ -62,6 +66,7 @@ struct Options {
     height: u32,
     body_reference: bool,
     level1: bool,
+    seconds: Option<f64>,
 }
 fn option_pairs<'a>(
     args: &'a [String],
@@ -92,6 +97,7 @@ fn options(args: &[String]) -> Result<Options, CoreError> {
             "--height",
             "--mode",
             "--subdivision",
+            "--seconds",
         ],
         USAGE,
     )?;
@@ -125,14 +131,35 @@ fn options(args: &[String]) -> Result<Options, CoreError> {
         }
         Ok(n)
     };
+    let body_reference = opts.get("--mode") == Some(&"body-reference");
+    let seconds = match opts.get("--seconds") {
+        None => None,
+        Some(raw) => {
+            let parsed = raw.parse::<f64>().map_err(|_| usage())?;
+            if !parsed.is_finite() || parsed.is_sign_negative() {
+                return Err(error(
+                    "out_of_range",
+                    "Sample time must be finite and within the saved reference motion range",
+                ));
+            }
+            Some(parsed)
+        }
+    };
+    if seconds.is_some() && !body_reference {
+        return Err(error(
+            "unsupported_render",
+            "--seconds is only supported with --mode body-reference",
+        ));
+    }
     Ok(Options {
         work,
         assets: (*opts.get("--assets").ok_or_else(usage)?).into(),
         output: (*opts.get("--output").ok_or_else(usage)?).into(),
         width: dimensions("--width", 1280)?,
         height: dimensions("--height", 720)?,
-        body_reference: opts.get("--mode") == Some(&"body-reference"),
+        body_reference,
         level1: opts.get("--subdivision") == Some(&"level1"),
+        seconds,
     })
 }
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
@@ -295,14 +322,66 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
     let raw = read(&opts.work)?;
     let doc = SceneDocument::from_json(&raw)?;
     let requested: serde_json::Value = serde_json::from_str(&raw).map_err(|e| error("parse", e))?;
-    nvwa_runtime::validate_export_work(&doc).map_err(|e| error("unsupported_render", e))?;
+    let sampled_seconds = if let Some(requested_seconds) = opts.seconds {
+        if doc.profile != CharacterProfile::b1_character()
+            || doc.reference_motion.is_none()
+            || doc.character.appearance != CharacterAppearance::None
+        {
+            return Err(error(
+                "unsupported_render",
+                "Sampled CPU body-reference export requires the built-in B1 V2 profile with a saved reference motion and appearance none",
+            ));
+        }
+        let duration = doc
+            .reference_motion
+            .as_ref()
+            .expect("checked reference motion")
+            .duration_seconds;
+        if requested_seconds > f64::from(duration) {
+            return Err(error(
+                "out_of_range",
+                format!("Sample time must be within 0..={duration} seconds"),
+            ));
+        }
+        let effective_seconds = requested_seconds as f32;
+        if !effective_seconds.is_finite() || !(0.0..=duration).contains(&effective_seconds) {
+            return Err(error(
+                "out_of_range",
+                format!("Sample time must be within 0..={duration} seconds"),
+            ));
+        }
+        nvwa_runtime::validate_reference_motion_body_reference_work(&doc, effective_seconds)
+            .map_err(|e| error("unsupported_render", e))?;
+        Some((requested_seconds, effective_seconds))
+    } else {
+        nvwa_runtime::validate_export_work(&doc).map_err(|e| error("unsupported_render", e))?;
+        None
+    };
     let bytes = assets(&doc, &opts.assets)?;
     let asset_hashes: BTreeMap<_, _> = bytes
         .iter()
         .map(|(path, bytes)| (path.clone(), sha(bytes)))
         .collect();
     let started = std::time::Instant::now();
-    let image = if opts.body_reference && opts.level1 {
+    let image = if let Some((_, effective_seconds)) = sampled_seconds {
+        if opts.level1 {
+            nvwa_runtime::render_body_reference_level1_at(
+                &doc,
+                bytes,
+                opts.width,
+                opts.height,
+                effective_seconds,
+            )
+        } else {
+            nvwa_runtime::render_body_reference_at(
+                &doc,
+                bytes,
+                opts.width,
+                opts.height,
+                effective_seconds,
+            )
+        }
+    } else if opts.body_reference && opts.level1 {
         nvwa_runtime::render_body_reference_level1(&doc, bytes, opts.width, opts.height)
     } else if opts.body_reference {
         nvwa_runtime::render_body_reference(&doc, bytes, opts.width, opts.height)
@@ -363,6 +442,35 @@ pub(super) fn run(args: &[String]) -> Result<(), CoreError> {
             receipt["body_topology"] =
                 "level1_full_fitted_body_from_restored_clothing_hidden_source_quads".into();
         }
+    }
+    if let Some((requested_seconds, effective_seconds)) = sampled_seconds {
+        let evaluated_pose = doc.reference_pose_at(effective_seconds)?;
+        let evaluated_pose_json =
+            serde_json::to_string(&evaluated_pose).map_err(|e| error("serialize", e))?;
+        let evaluated_pose_value: serde_json::Value =
+            serde_json::from_str(&evaluated_pose_json).map_err(|e| error("serialize", e))?;
+        receipt["diagnostic_pose"] = serde_json::Value::Null;
+        receipt["pose_source"] = "sampled_reference_motion".into();
+        receipt["clip_id"] = nvwa_core::reference_motion::REFERENCE_CLIP_ID.into();
+        receipt["seconds"] = serde_json::json!(effective_seconds);
+        receipt["requested_seconds"] = serde_json::json!(requested_seconds);
+        receipt["effective_seconds"] = serde_json::json!(effective_seconds);
+        receipt["evaluated_reference_pose"] = evaluated_pose_value;
+        receipt["not_rendered"] = serde_json::json!([
+            "floor",
+            "lighting",
+            "materials",
+            "textures",
+            "hair",
+            "eyes",
+            "continuous_playback"
+        ]);
+        receipt["scope"] = if opts.level1 {
+            "Opt-in Level 1 body surface at one exact sampled B1 V2 reference-motion time; static CPU PNG only, original Work and garment geometry unchanged, no chair/contact, continuous-animation, or artistic-quality certification"
+        } else {
+            "Single sampled frame from saved B1 V2 reference motion on full fitted body; no garment, no 3D mesh export, no chair/contact, continuous-animation, or artistic-quality certification"
+        }
+        .into();
     }
     let receipt_bytes = serde_json::to_vec_pretty(&receipt).map_err(|e| error("serialize", e))?;
     // Everything is prepared before claiming a new directory. A persistence
@@ -533,6 +641,62 @@ mod tests {
             .unwrap()
             .body_reference
         );
+        assert_eq!(
+            options(&args(
+                "render a --assets b --output c --mode body-reference --seconds 1.5"
+            ))
+            .unwrap()
+            .seconds,
+            Some(1.5)
+        );
+        assert_eq!(
+            options(&args(
+                "render a --assets b --output c --mode body-reference --seconds 0"
+            ))
+            .unwrap()
+            .seconds,
+            Some(0.0)
+        );
+        for (s, code) in [
+            (
+                "render a --assets b --output c --seconds 1.5",
+                "unsupported_render",
+            ),
+            (
+                "render a --assets b --output c --mode silhouette --seconds 1.5",
+                "unsupported_render",
+            ),
+            (
+                "render a --assets b --output c --mode body-reference --seconds -0.1",
+                "out_of_range",
+            ),
+            (
+                "render a --assets b --output c --mode body-reference --seconds -0.0",
+                "out_of_range",
+            ),
+            (
+                "render a --assets b --output c --mode body-reference --seconds NaN",
+                "out_of_range",
+            ),
+            (
+                "render a --assets b --output c --mode body-reference --seconds inf",
+                "out_of_range",
+            ),
+            (
+                "render a --assets b --output c --mode body-reference --seconds -inf",
+                "out_of_range",
+            ),
+            (
+                "render a --assets b --output c --mode body-reference --seconds abc",
+                "usage",
+            ),
+            (
+                "render a --assets b --output c --mode body-reference --seconds 1 --seconds 1",
+                "usage",
+            ),
+        ] {
+            assert_eq!(options(&args(s)).err().unwrap().code, code, "{s}");
+        }
         for s in [
             "render a --assets b --output c --width 0",
             "render a --assets b --output c --height 2049",

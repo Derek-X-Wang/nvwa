@@ -1349,3 +1349,251 @@ fn authored_fixture_glb_normal_cli_scope_and_reopen() {
         assert!(!refused.exists());
     }
 }
+
+#[test]
+fn body_reference_samples_v2_reference_motion_at_exact_seconds_and_rejects_invalid_inputs() {
+    let t = Trial::new();
+    let root = assets();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nvwa-cli"))
+            .args(args)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap()
+    };
+    let render_at = |work: &Path, out: &Path, mode: &str, seconds: Option<&str>| {
+        let _slot = render_slot();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_nvwa-cli"));
+        cmd.args([
+            "render".as_ref(),
+            work,
+            "--assets".as_ref(),
+            root.as_path(),
+            "--output".as_ref(),
+            out,
+            "--width".as_ref(),
+            "160".as_ref(),
+            "--height".as_ref(),
+            "200".as_ref(),
+            "--mode".as_ref(),
+            mode.as_ref(),
+        ]);
+        if let Some(s) = seconds {
+            cmd.args(["--seconds", s]);
+        }
+        cmd.env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap()
+    };
+
+    let init = t.0.join("01-init.json");
+    let neutral_path = t.0.join("02-neutral.json");
+    let motion_path = t.0.join("03-motion.json");
+    let reopened_path = t.0.join("04-reopened.json");
+    assert!(
+        cli(&[
+            "new-character",
+            root.to_str().unwrap(),
+            init.to_str().unwrap()
+        ])
+        .status
+        .success()
+    );
+
+    let cmd_neutral = t.0.join("cmd-neutral.json");
+    std::fs::write(
+        &cmd_neutral,
+        serde_json::json!({
+            "command_id": "v2-neutral",
+            "expected_revision": 0,
+            "command": {
+                "type": "set_diagnostic_pose",
+                "character_id": "character-1",
+                "pose_id": "neutral"
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        cli(&[
+            "apply",
+            init.to_str().unwrap(),
+            cmd_neutral.to_str().unwrap(),
+            neutral_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+
+    // 4-track bilateral seated motion starting at 0° (neutral) at t=0 and holding seated at t=1.5..=3.0.
+    let cmd_motion = t.0.join("cmd-motion.json");
+    std::fs::write(
+        &cmd_motion,
+        serde_json::json!({
+            "command_id": "v2-seated-refmotion",
+            "expected_revision": 1,
+            "command": {
+                "type": "set_reference_motion",
+                "motion": {
+                    "duration_seconds": 3.0,
+                    "rotations": {
+                        "thigh_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 1.5, "degrees": -85.0}, {"seconds": 3.0, "degrees": -85.0}]},
+                        "thigh_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 1.5, "degrees": -85.0}, {"seconds": 3.0, "degrees": -85.0}]},
+                        "calf_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 1.5, "degrees": 85.0}, {"seconds": 3.0, "degrees": 85.0}]},
+                        "calf_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 1.5, "degrees": 85.0}, {"seconds": 3.0, "degrees": 85.0}]}
+                    },
+                    "pelvis_offsets": [
+                        {"seconds": 0.0, "offset_metres": [0.0, 0.0, 0.0]},
+                        {"seconds": 3.0, "offset_metres": [0.0, 0.0, 0.0]}
+                    ]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        cli(&[
+            "apply",
+            neutral_path.to_str().unwrap(),
+            cmd_motion.to_str().unwrap(),
+            motion_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    assert!(
+        cli(&[
+            "save",
+            motion_path.to_str().unwrap(),
+            reopened_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    let motion_bytes = std::fs::read(&motion_path).unwrap();
+    assert_eq!(motion_bytes, std::fs::read(&reopened_path).unwrap());
+
+    let caps: Value = serde_json::from_slice(
+        &cli(&["describe-capabilities", reopened_path.to_str().unwrap()]).stdout,
+    )
+    .unwrap();
+    assert_eq!(caps["cpu_render"]["current_work_supported"], false);
+    assert_eq!(
+        caps["cpu_render"]["reference_motion_seconds"]["current_work_supported"],
+        true
+    );
+
+    let ref_pose: Value = serde_json::from_slice(
+        &cli(&["reference-pose", reopened_path.to_str().unwrap(), "1.5"]).stdout,
+    )
+    .unwrap();
+
+    // Neutral no-time receipt stays unchanged (no opted-in pose_source field).
+    let neutral_rec = success(render_at(
+        &neutral_path,
+        &t.0.join("neutral-static"),
+        "body-reference",
+        None,
+    ));
+    assert!(neutral_rec.get("pose_source").is_none());
+    assert_eq!(neutral_rec["diagnostic_pose"], "neutral");
+
+    // Sampled t=0.0 matches static neutral geometry and PNG; t=1.5 reproduces across reopen and differs from neutral.
+    let at_zero = success(render_at(
+        &reopened_path,
+        &t.0.join("sampled-0"),
+        "body-reference",
+        Some("0"),
+    ));
+    assert_eq!(at_zero["geometry_sha256"], neutral_rec["geometry_sha256"]);
+    assert_eq!(at_zero["png_sha256"], neutral_rec["png_sha256"]);
+
+    let before_reopen = success(render_at(
+        &motion_path,
+        &t.0.join("sampled-15-before"),
+        "body-reference",
+        Some("1.5"),
+    ));
+    let after_reopen = success(render_at(
+        &reopened_path,
+        &t.0.join("sampled-15-after"),
+        "body-reference",
+        Some("1.5"),
+    ));
+    assert_eq!(before_reopen["work_sha256"], after_reopen["work_sha256"]);
+    assert_eq!(
+        before_reopen["geometry_sha256"],
+        after_reopen["geometry_sha256"]
+    );
+    assert_eq!(
+        before_reopen["pixels_sha256"],
+        after_reopen["pixels_sha256"]
+    );
+    assert_eq!(before_reopen["png_sha256"], after_reopen["png_sha256"]);
+    assert_ne!(
+        after_reopen["geometry_sha256"],
+        neutral_rec["geometry_sha256"]
+    );
+    assert_ne!(after_reopen["png_sha256"], neutral_rec["png_sha256"]);
+    assert_eq!(after_reopen["pose_source"], "sampled_reference_motion");
+    assert_eq!(after_reopen["clip_id"], "b1_reference_motion");
+    assert_eq!(after_reopen["diagnostic_pose"], Value::Null);
+    assert_eq!(after_reopen["requested_seconds"], 1.5);
+    assert_eq!(after_reopen["effective_seconds"], 1.5);
+    assert_eq!(after_reopen["seconds"], 1.5);
+    assert_eq!(after_reopen["evaluated_reference_pose"], ref_pose["pose"]);
+    assert_eq!(std::fs::read(&reopened_path).unwrap(), motion_bytes);
+
+    // Refusals before output creation.
+    let refused = t.0.join("refused");
+    for (work, mode, seconds, code) in [
+        (&reopened_path, "body-reference", None, "unsupported_render"),
+        (
+            &reopened_path,
+            "silhouette",
+            Some("1.5"),
+            "unsupported_render",
+        ),
+        (
+            &neutral_path,
+            "body-reference",
+            Some("0"),
+            "unsupported_render",
+        ),
+        (&init, "body-reference", Some("0"), "unsupported_render"),
+        (
+            &reopened_path,
+            "body-reference",
+            Some("3.0001"),
+            "out_of_range",
+        ),
+        (
+            &reopened_path,
+            "body-reference",
+            Some("-0.1"),
+            "out_of_range",
+        ),
+        (
+            &reopened_path,
+            "body-reference",
+            Some("NaN"),
+            "out_of_range",
+        ),
+    ] {
+        reject(render_at(work, &refused, mode, seconds), code);
+        assert!(!refused.exists(), "refused output must not exist");
+    }
+    let waist = t.work(
+        "waist",
+        &SceneDocument::from_profile(CharacterProfile::b1_character_waist()).unwrap(),
+    );
+    reject(
+        render_at(&waist, &refused, "body-reference", Some("0")),
+        "unsupported_render",
+    );
+    assert!(!refused.exists());
+}
