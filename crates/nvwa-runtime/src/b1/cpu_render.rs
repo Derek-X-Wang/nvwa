@@ -769,7 +769,8 @@ mod tests {
 
     #[test]
     fn reference_motion_validation_is_narrow_to_v2_in_range_and_no_clamping() {
-        let mut v2 = SceneDocument::from_profile(CharacterProfile::b1_character()).unwrap();
+        let mut v2 =
+            SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character()).unwrap();
         // Default V2 authored rehearsal clip is rejected by both static and sampled validators.
         assert!(validate_export_work(&v2).is_err());
         assert!(validate_reference_motion_body_reference_work(&v2, 0.0).is_err());
@@ -793,12 +794,12 @@ mod tests {
                 ]
             }))
             .unwrap();
-        let mut editor = Editor::new(v2).unwrap();
+        let mut editor = nvwa_core::Editor::new(v2).unwrap();
         editor
             .apply(nvwa_core::CommandEnvelope {
                 command_id: "ref-motion".into(),
                 expected_revision: 0,
-                command: Command::SetReferenceMotion { motion },
+                command: nvwa_core::Command::SetReferenceMotion { motion },
             })
             .unwrap();
         let mut ref_doc = editor.document().clone();
@@ -814,10 +815,12 @@ mod tests {
                 .unwrap();
         assert!(validate_reference_motion_body_reference_work(&ref_doc, 1.5).is_err());
         // Static V5 and V15 profiles stay outside sampled reference-motion export.
-        let waist = SceneDocument::from_profile(CharacterProfile::b1_character_waist()).unwrap();
+        let waist =
+            SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character_waist()).unwrap();
         assert!(validate_reference_motion_body_reference_work(&waist, 0.0).is_err());
         let belly =
-            SceneDocument::from_profile(CharacterProfile::b1_character_belly_shape()).unwrap();
+            SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character_belly_shape())
+                .unwrap();
         assert!(validate_reference_motion_body_reference_work(&belly, 0.0).is_err());
     }
 }
