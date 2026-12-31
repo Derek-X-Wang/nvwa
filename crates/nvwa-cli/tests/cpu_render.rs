@@ -1956,3 +1956,473 @@ fn body_reference_samples_v2_reference_motion_at_exact_seconds_and_rejects_inval
         assert!(!refused.exists());
     }
 }
+
+fn png_foreground_bounds(png_path: &Path) -> (u32, u32, u32, u32, u32, u32) {
+    let bytes = std::fs::read(png_path).unwrap();
+    let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    let mut reader = decoder.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    assert_eq!(info.color_type, png::ColorType::Rgb);
+    assert_eq!(info.bit_depth, png::BitDepth::Eight);
+    let width = info.width;
+    let height = info.height;
+    let row_bytes = info.line_size;
+    let (mut min_x, mut max_x) = (width, 0u32);
+    let (mut min_y, mut max_y) = (height, 0u32);
+    for y in 0..height {
+        let row = &buf[(y as usize) * row_bytes..(y as usize) * row_bytes + (width as usize) * 3];
+        for x in 0..width {
+            let px = &row[(x as usize) * 3..(x as usize) * 3 + 3];
+            if px != [255, 255, 255] {
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    assert!(
+        min_x <= max_x && min_y <= max_y,
+        "PNG has no foreground pixels"
+    );
+    (width, height, min_x, max_x, min_y, max_y)
+}
+
+fn assert_fitted_framing(receipt: &Value, png_path: &Path, expect_width_limited: bool) {
+    let framing = &receipt["framing"];
+    assert_eq!(framing["mode"], "fit_body");
+    assert_eq!(framing["width_limited"], expect_width_limited);
+    let achieved_h = framing["achieved_height_fraction"].as_f64().unwrap();
+    let achieved_w = framing["achieved_width_fraction"].as_f64().unwrap();
+    let cx = framing["horizontal_center_ndc"].as_f64().unwrap();
+    let cy = framing["vertical_center_ndc"].as_f64().unwrap();
+    let top = framing["margins"]["top"].as_f64().unwrap();
+    let bottom = framing["margins"]["bottom"].as_f64().unwrap();
+    let left = framing["margins"]["left"].as_f64().unwrap();
+    let right = framing["margins"]["right"].as_f64().unwrap();
+    assert!(cx.abs() < 1e-3, "horizontal_center_ndc={cx}");
+    assert!(cy.abs() < 1e-3, "vertical_center_ndc={cy}");
+    assert!(
+        top >= 0.074 && bottom >= 0.074 && left >= 0.074 && right >= 0.074,
+        "margins top={top} bottom={bottom} left={left} right={right}"
+    );
+    if expect_width_limited {
+        assert!(
+            (achieved_w - 0.85).abs() < 1e-3,
+            "width_limited achieved_w={achieved_w}"
+        );
+        assert!(
+            achieved_h > 0.15 && achieved_h < 0.84,
+            "width_limited achieved_h={achieved_h}"
+        );
+    } else {
+        assert!(
+            (achieved_h - 0.85).abs() < 1e-3,
+            "height_limited achieved_h={achieved_h}"
+        );
+        assert!(achieved_w <= 0.851, "achieved_w={achieved_w}");
+    }
+    let (w, h, min_x, max_x, min_y, max_y) = png_foreground_bounds(png_path);
+    assert!(
+        min_x >= 4 && max_x + 4 < w && min_y >= 4 && max_y + 4 < h,
+        "cropped or insufficient margin: {w}x{h} bbox=({min_x}..={max_x}, {min_y}..={max_y})"
+    );
+    let px_h = f64::from(max_y - min_y + 1) / f64::from(h);
+    let px_w = f64::from(max_x - min_x + 1) / f64::from(w);
+    let px_cx = (f64::from(min_x + max_x) + 1.0) * 0.5 / f64::from(w);
+    assert!(
+        (px_h - achieved_h).abs() < 0.03,
+        "px_h={px_h} achieved_h={achieved_h}"
+    );
+    assert!(
+        (px_w - achieved_w).abs() < 0.04,
+        "px_w={px_w} achieved_w={achieved_w}"
+    );
+    assert!(
+        (px_cx - 0.5).abs() < 0.03,
+        "px_cx={px_cx} bbox=({min_x}..={max_x}) width={w}"
+    );
+}
+
+#[test]
+fn body_reference_framing_covers_standing_seated_shapes_narrow_spans_and_explicit_parity() {
+    let t = Trial::new();
+    let root = assets();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nvwa-cli"))
+            .args(args)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap()
+    };
+    let run_render =
+        |subcmd: &str, work: &Path, out: &Path, width: &str, height: &str, extra: &[&str]| {
+            let _slot = render_slot();
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_nvwa-cli"));
+            cmd.args([
+                subcmd.as_ref(),
+                work,
+                "--assets".as_ref(),
+                root.as_path(),
+                "--output".as_ref(),
+                out,
+                "--width".as_ref(),
+                width.as_ref(),
+                "--height".as_ref(),
+                height.as_ref(),
+            ]);
+            cmd.args(extra);
+            cmd.env_remove("DISPLAY")
+                .env_remove("WAYLAND_DISPLAY")
+                .output()
+                .unwrap()
+        };
+
+    // 1. Standing neutral V2 Work with untouched StageCamera::full_body() default.
+    let init = t.0.join("01-init.json");
+    let standing_path = t.0.join("02-standing.json");
+    let seated_path = t.0.join("03-seated.json");
+    assert!(
+        cli(&[
+            "new-character",
+            root.to_str().unwrap(),
+            init.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    let cmd_neutral = t.0.join("cmd-neutral.json");
+    std::fs::write(
+        &cmd_neutral,
+        serde_json::json!({
+            "command_id": "fit-standing",
+            "expected_revision": 0,
+            "command": {
+                "type": "set_diagnostic_pose",
+                "character_id": "character-1",
+                "pose_id": "neutral"
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        cli(&[
+            "apply",
+            init.to_str().unwrap(),
+            cmd_neutral.to_str().unwrap(),
+            standing_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    let standing_bytes = std::fs::read(&standing_path).unwrap();
+
+    // Discovery advertises the distinguishable implicit route and provenance rule.
+    let caps: Value = serde_json::from_slice(
+        &cli(&["describe-capabilities", standing_path.to_str().unwrap()]).stdout,
+    )
+    .unwrap();
+    assert_eq!(
+        caps["cpu_render"]["body_reference_framing"]["default_route"],
+        "render-body-reference"
+    );
+    assert_eq!(
+        caps["cpu_render"]["body_reference_framing"]["default_route_framing"],
+        "fit-body"
+    );
+    assert_eq!(
+        caps["cpu_render"]["body_reference_framing"]["render_default_framing"],
+        "saved"
+    );
+
+    // Explicit-camera parity on an untouched default-camera Work proves
+    // provenance-only selection (never StageCamera::full_body() value equality).
+    let standing_saved_legacy = success(run_render(
+        "render",
+        &standing_path,
+        &t.0.join("standing-saved-legacy"),
+        "320",
+        "180",
+        &["--mode", "body-reference"],
+    ));
+    let standing_saved_flag = success(run_render(
+        "render",
+        &standing_path,
+        &t.0.join("standing-saved-flag"),
+        "320",
+        "180",
+        &["--mode", "body-reference", "--framing", "saved"],
+    ));
+    let standing_saved_route = success(run_render(
+        "render-body-reference",
+        &standing_path,
+        &t.0.join("standing-saved-route"),
+        "320",
+        "180",
+        &["--framing", "saved"],
+    ));
+    for parity in [&standing_saved_flag, &standing_saved_route] {
+        assert!(parity.get("framing").is_none());
+        assert_eq!(parity["png_sha256"], standing_saved_legacy["png_sha256"]);
+        assert_eq!(
+            parity["pixels_sha256"],
+            standing_saved_legacy["pixels_sha256"]
+        );
+        assert_eq!(
+            parity["geometry_sha256"],
+            standing_saved_legacy["geometry_sha256"]
+        );
+        assert_eq!(parity["view_matrix"], standing_saved_legacy["view_matrix"]);
+        assert_eq!(
+            parity["projection_matrix"],
+            standing_saved_legacy["projection_matrix"]
+        );
+        assert_eq!(
+            parity["effective_camera"],
+            standing_saved_legacy["effective_camera"]
+        );
+    }
+
+    // Distinguishable implicit route defaults to generic fit-body framing (~85% height).
+    let standing_fit_dir = t.0.join("standing-fit");
+    let standing_fit = success(run_render(
+        "render-body-reference",
+        &standing_path,
+        &standing_fit_dir,
+        "320",
+        "180",
+        &[],
+    ));
+    assert_eq!(
+        standing_fit["framing"]["provenance"],
+        "implicit_route_default"
+    );
+    assert_eq!(
+        standing_fit["geometry_sha256"],
+        standing_saved_legacy["geometry_sha256"]
+    );
+    assert_ne!(
+        standing_fit["png_sha256"],
+        standing_saved_legacy["png_sha256"]
+    );
+    assert_eq!(standing_fit["camera"], standing_saved_legacy["camera"]);
+    assert_eq!(std::fs::read(&standing_path).unwrap(), standing_bytes);
+    assert_eq!(
+        std::fs::read(standing_fit_dir.join("work.nvwa.json")).unwrap(),
+        standing_bytes
+    );
+    assert_fitted_framing(&standing_fit, &standing_fit_dir.join("actual.png"), false);
+
+    // Explicit --framing fit-body on `render --mode body-reference` matches PNG identically.
+    let standing_fit_flag = success(run_render(
+        "render",
+        &standing_path,
+        &t.0.join("standing-fit-flag"),
+        "320",
+        "180",
+        &["--mode", "body-reference", "--framing", "fit-body"],
+    ));
+    assert_eq!(
+        standing_fit_flag["framing"]["provenance"],
+        "explicit_cli_flag"
+    );
+    assert_eq!(standing_fit_flag["png_sha256"], standing_fit["png_sha256"]);
+    assert_eq!(
+        standing_fit_flag["geometry_sha256"],
+        standing_fit["geometry_sha256"]
+    );
+
+    // 2. Exact saved V2 1.5s seated reference motion.
+    let cmd_seated = t.0.join("cmd-seated.json");
+    std::fs::write(
+        &cmd_seated,
+        serde_json::json!({
+            "command_id": "fit-v2-seated",
+            "expected_revision": 1,
+            "command": {
+                "type": "set_reference_motion",
+                "motion": {
+                    "duration_seconds": 3.0,
+                    "rotations": {
+                        "thigh_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 1.5, "degrees": -85.0}, {"seconds": 3.0, "degrees": -85.0}]},
+                        "thigh_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 1.5, "degrees": -85.0}, {"seconds": 3.0, "degrees": -85.0}]},
+                        "calf_l": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 1.5, "degrees": 85.0}, {"seconds": 3.0, "degrees": 85.0}]},
+                        "calf_r": {"axis": [1.0, 0.0, 0.0], "keys": [{"seconds": 0.0, "degrees": 0.0}, {"seconds": 1.5, "degrees": 85.0}, {"seconds": 3.0, "degrees": 85.0}]}
+                    },
+                    "pelvis_offsets": [
+                        {"seconds": 0.0, "offset_metres": [0.0, 0.0, 0.0]},
+                        {"seconds": 3.0, "offset_metres": [0.0, 0.0, 0.0]}
+                    ]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        cli(&[
+            "apply",
+            standing_path.to_str().unwrap(),
+            cmd_seated.to_str().unwrap(),
+            seated_path.to_str().unwrap(),
+        ])
+        .status
+        .success()
+    );
+    let seated_saved = success(run_render(
+        "render",
+        &seated_path,
+        &t.0.join("seated-saved"),
+        "320",
+        "180",
+        &["--mode", "body-reference", "--seconds", "1.5"],
+    ));
+    assert!(seated_saved.get("framing").is_none());
+    let seated_fit_dir = t.0.join("seated-fit");
+    let seated_fit = success(run_render(
+        "render-body-reference",
+        &seated_path,
+        &seated_fit_dir,
+        "320",
+        "180",
+        &["--seconds", "1.5"],
+    ));
+    assert_eq!(seated_fit["pose_source"], "sampled_reference_motion");
+    assert_eq!(seated_fit["seconds"], 1.5);
+    assert_eq!(
+        seated_fit["geometry_sha256"],
+        seated_saved["geometry_sha256"]
+    );
+    assert_eq!(
+        seated_fit["evaluated_reference_pose"],
+        seated_saved["evaluated_reference_pose"]
+    );
+    assert_ne!(seated_fit["png_sha256"], seated_saved["png_sha256"]);
+    assert_fitted_framing(&seated_fit, &seated_fit_dir.join("actual.png"), false);
+
+    // 3. Different body shapes (V8 compact vs tall/wide) with custom side/front views.
+    let mut compact_doc =
+        SceneDocument::from_profile(CharacterProfile::b1_character_hip_contour()).unwrap();
+    compact_doc.stage.camera.azimuth_degrees = 0.0;
+    compact_doc.stage.camera.elevation_degrees = 0.0;
+    for (k, v) in [
+        ("torso_length", -1.0),
+        ("thigh_length", -1.0),
+        ("lower_leg_length", -1.0),
+        ("hip_width", -0.5),
+    ] {
+        compact_doc.character.parameters.insert(k.into(), v);
+    }
+    let compact_work = t.work("shape-compact", &compact_doc);
+    let compact_dir = t.0.join("shape-compact-fit");
+    let compact_rec = success(run_render(
+        "render-body-reference",
+        &compact_work,
+        &compact_dir,
+        "320",
+        "180",
+        &[],
+    ));
+    assert_fitted_framing(&compact_rec, &compact_dir.join("actual.png"), false);
+
+    let mut tall_doc =
+        SceneDocument::from_profile(CharacterProfile::b1_character_hip_contour()).unwrap();
+    tall_doc.stage.camera.azimuth_degrees = 0.0;
+    tall_doc.stage.camera.elevation_degrees = 0.0;
+    for (k, v) in [
+        ("torso_length", 1.0),
+        ("thigh_length", 1.0),
+        ("lower_leg_length", 1.0),
+        ("shoulder_span", 1.0),
+        ("hip_width", 1.0),
+    ] {
+        tall_doc.character.parameters.insert(k.into(), v);
+    }
+    let tall_work = t.work("shape-tall", &tall_doc);
+    let tall_dir = t.0.join("shape-tall-fit");
+    let tall_rec = success(run_render(
+        "render-body-reference",
+        &tall_work,
+        &tall_dir,
+        "320",
+        "180",
+        &[],
+    ));
+    assert_fitted_framing(&tall_rec, &tall_dir.join("actual.png"), false);
+    assert_ne!(compact_rec["geometry_sha256"], tall_rec["geometry_sha256"]);
+    assert!(
+        tall_rec["effective_camera"]["distance"].as_f64().unwrap()
+            > compact_rec["effective_camera"]["distance"]
+                .as_f64()
+                .unwrap()
+    );
+
+    // Explicit saved-camera parity also holds on custom non-default cameras.
+    let mut custom_doc = neutral();
+    custom_doc.stage.camera.azimuth_degrees = 90.0;
+    custom_doc.stage.camera.distance = 4.2;
+    let custom_work = t.work("custom-side", &custom_doc);
+    let custom_legacy = success(run_render(
+        "render",
+        &custom_work,
+        &t.0.join("custom-legacy"),
+        "200",
+        "200",
+        &["--mode", "body-reference"],
+    ));
+    let custom_saved = success(run_render(
+        "render-body-reference",
+        &custom_work,
+        &t.0.join("custom-saved"),
+        "200",
+        "200",
+        &["--framing", "saved"],
+    ));
+    assert_eq!(custom_saved["png_sha256"], custom_legacy["png_sha256"]);
+    assert!(custom_saved.get("framing").is_none());
+
+    // 4. Narrow-aspect wide limb spans: width-limited reduces height first and stays uncropped.
+    let mut wide_pose_doc = neutral();
+    wide_pose_doc.character.diagnostic_pose = Some("shoulder".into());
+    let wide_pose_work = t.work("wide-limb-span", &wide_pose_doc);
+    let narrow_dir = t.0.join("narrow-wide-limbs");
+    let narrow_rec = success(run_render(
+        "render-body-reference",
+        &wide_pose_work,
+        &narrow_dir,
+        "96",
+        "320",
+        &[],
+    ));
+    assert_fitted_framing(&narrow_rec, &narrow_dir.join("actual.png"), true);
+
+    // 5. Refusals on unrelated render modes and bad flags happen before output creation.
+    let refused = t.0.join("framing-refused");
+    reject(
+        run_render(
+            "render",
+            &standing_path,
+            &refused,
+            "160",
+            "160",
+            &["--mode", "silhouette", "--framing", "fit-body"],
+        ),
+        "unsupported_render",
+    );
+    assert!(!refused.exists());
+    reject(
+        run_render(
+            "render-body-reference",
+            &standing_path,
+            &refused,
+            "160",
+            "160",
+            &["--mode", "silhouette"],
+        ),
+        "usage",
+    );
+    assert!(!refused.exists());
+}

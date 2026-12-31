@@ -6,6 +6,47 @@ use super::*;
 use bevy::asset::{AssetMetaCheck, io::memory::Dir};
 use std::time::{Duration, Instant};
 
+/// Explicit provenance for gray body-reference camera framing.
+/// Never inferred from `StageCamera` default-value equality.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BodyReferenceFraming {
+    /// Use the Work's saved perspective camera verbatim.
+    SavedCamera,
+    /// Fit the posed body geometry under the saved viewing orientation and FOV:
+    /// ~85% full projected body height, horizontal centering, edge margins,
+    /// and complete head/feet; wide cases reduce height first to stay uncropped.
+    #[default]
+    FitBody,
+}
+
+/// Default target projected height fraction for auto-framed body references.
+pub const BODY_REFERENCE_TARGET_HEIGHT_FRACTION: f32 = 0.85;
+/// Default maximum projected width fraction for auto-framed body references.
+pub const BODY_REFERENCE_MAX_WIDTH_FRACTION: f32 = 0.85;
+
+/// Measured perspective framing diagnostics for a fitted body-reference export.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyReferenceFramingReport {
+    pub target_height_fraction: f32,
+    pub max_width_fraction: f32,
+    pub achieved_height_fraction: f32,
+    pub achieved_width_fraction: f32,
+    pub horizontal_center_ndc: f32,
+    pub vertical_center_ndc: f32,
+    pub min_ndc_x: f32,
+    pub max_ndc_x: f32,
+    pub min_ndc_y: f32,
+    pub max_ndc_y: f32,
+    pub top_margin_fraction: f32,
+    pub bottom_margin_fraction: f32,
+    pub left_margin_fraction: f32,
+    pub right_margin_fraction: f32,
+    pub width_limited: bool,
+    pub camera_translation: [f32; 3],
+    pub target_point: [f32; 3],
+    pub distance: f32,
+}
+
 pub struct CpuImage {
     pub pixels: Vec<u8>,
     /// Canonical little-endian production mesh buffers and stage transforms.
@@ -18,6 +59,8 @@ pub struct CpuImage {
     pub far: f32,
     /// True only when the complete fitted body is rendered without garments.
     pub body_reference: bool,
+    /// Present only when `BodyReferenceFraming::FitBody` was explicitly selected.
+    pub framing: Option<BodyReferenceFramingReport>,
 }
 
 pub fn validate_export_work(doc: &SceneDocument) -> Result<(), String> {
@@ -117,7 +160,16 @@ pub fn render_silhouette(
     width: u32,
     height: u32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, false, false, None)
+    render_inner(
+        doc,
+        bytes,
+        width,
+        height,
+        false,
+        false,
+        None,
+        BodyReferenceFraming::SavedCamera,
+    )
 }
 
 /// Opt-in Level 1 surface for the static CPU silhouette. The fitted and
@@ -128,7 +180,16 @@ pub fn render_silhouette_level1(
     width: u32,
     height: u32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, false, true, None)
+    render_inner(
+        doc,
+        bytes,
+        width,
+        height,
+        false,
+        true,
+        None,
+        BodyReferenceFraming::SavedCamera,
+    )
 }
 
 /// Render the same fitted and posed B1 body as the published frame, restoring
@@ -140,7 +201,16 @@ pub fn render_body_reference(
     width: u32,
     height: u32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, true, false, None)
+    render_inner(
+        doc,
+        bytes,
+        width,
+        height,
+        true,
+        false,
+        None,
+        BodyReferenceFraming::SavedCamera,
+    )
 }
 
 /// Opt-in Level 1 static full-body reference image; no mesh export.
@@ -150,7 +220,16 @@ pub fn render_body_reference_level1(
     width: u32,
     height: u32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, true, true, None)
+    render_inner(
+        doc,
+        bytes,
+        width,
+        height,
+        true,
+        true,
+        None,
+        BodyReferenceFraming::SavedCamera,
+    )
 }
 
 /// Render one exact paused sample of an already-valid built-in B1 V2
@@ -162,7 +241,16 @@ pub fn render_body_reference_at(
     height: u32,
     seconds: f32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, true, false, Some(seconds))
+    render_inner(
+        doc,
+        bytes,
+        width,
+        height,
+        true,
+        false,
+        Some(seconds),
+        BodyReferenceFraming::SavedCamera,
+    )
 }
 
 /// Opt-in Level 1 body-reference render at one exact B1 V2 reference-motion time.
@@ -173,7 +261,40 @@ pub fn render_body_reference_level1_at(
     height: u32,
     seconds: f32,
 ) -> Result<CpuImage, String> {
-    render_inner(doc, bytes, width, height, true, true, Some(seconds))
+    render_inner(
+        doc,
+        bytes,
+        width,
+        height,
+        true,
+        true,
+        Some(seconds),
+        BodyReferenceFraming::SavedCamera,
+    )
+}
+
+/// Render a gray body-reference image with explicit framing provenance
+/// (`SavedCamera` or `FitBody`), optionally at one exact B1 V2 reference-motion
+/// sample time and/or Level 1 surface subdivision.
+pub fn render_body_reference_with_framing(
+    doc: &SceneDocument,
+    bytes: BTreeMap<String, Vec<u8>>,
+    width: u32,
+    height: u32,
+    level1: bool,
+    sample_seconds: Option<f32>,
+    framing: BodyReferenceFraming,
+) -> Result<CpuImage, String> {
+    render_inner(
+        doc,
+        bytes,
+        width,
+        height,
+        true,
+        level1,
+        sample_seconds,
+        framing,
+    )
 }
 
 fn level1_body(
@@ -458,6 +579,294 @@ pub fn evaluate_static_body(
     Ok(snapshot)
 }
 
+struct FittedCamera {
+    view: Mat4,
+    projection: Mat4,
+    near: f32,
+    far: f32,
+    report: BodyReferenceFramingReport,
+}
+
+fn center_projected_axis(
+    cam_points: &[[f64; 3]],
+    axis: usize,
+    c_z: f64,
+    lo_init: f64,
+    hi_init: f64,
+) -> f64 {
+    if (hi_init - lo_init).abs() <= 1e-12 {
+        return 0.5 * (lo_init + hi_init);
+    }
+    let mut lo = lo_init;
+    let mut hi = hi_init;
+    for _ in 0..64 {
+        let mid = 0.5 * (lo + hi);
+        let mut min_q = f64::INFINITY;
+        let mut max_q = f64::NEG_INFINITY;
+        for p in cam_points {
+            let q = (p[axis] - mid) / (c_z - p[2]);
+            min_q = min_q.min(q);
+            max_q = max_q.max(q);
+        }
+        // `min_q + max_q` strictly decreases as `mid` increases.
+        if min_q + max_q > 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fit_body_reference_camera(
+    world_points: &[Vec3],
+    base_rotation: Quat,
+    fov_degrees: f32,
+    aspect: f32,
+    base_near: f32,
+    base_far: f32,
+    target_height_fraction: f32,
+    max_width_fraction: f32,
+) -> Result<FittedCamera, String> {
+    if world_points.is_empty() {
+        return Err("Body-reference auto-framing requires non-empty body geometry".into());
+    }
+    if !base_rotation.is_finite() || base_rotation.length_squared() <= 0.0 {
+        return Err("Body-reference auto-framing requires a finite camera orientation".into());
+    }
+    if !fov_degrees.is_finite() || !(1.0..179.0).contains(&fov_degrees) {
+        return Err("Body-reference auto-framing requires a valid finite FOV".into());
+    }
+    if !aspect.is_finite() || aspect <= 0.0 {
+        return Err("Body-reference auto-framing requires a positive finite aspect ratio".into());
+    }
+    if !base_near.is_finite() || !base_far.is_finite() || base_near <= 0.0 || base_far <= base_near
+    {
+        return Err("Body-reference auto-framing requires valid finite near/far bounds".into());
+    }
+    if !target_height_fraction.is_finite()
+        || !(0.05..1.0).contains(&target_height_fraction)
+        || !max_width_fraction.is_finite()
+        || !(0.05..1.0).contains(&max_width_fraction)
+    {
+        return Err(
+            "Body-reference auto-framing requires target fractions strictly within 0.05..1.0"
+                .into(),
+        );
+    }
+
+    let rotation = base_rotation.normalize();
+    let right = rotation * Vec3::X;
+    let up = rotation * Vec3::Y;
+    let back = rotation * Vec3::Z;
+    let (rx, ry, rz) = (f64::from(right.x), f64::from(right.y), f64::from(right.z));
+    let (ux, uy, uz) = (f64::from(up.x), f64::from(up.y), f64::from(up.z));
+    let (bx, by, bz) = (f64::from(back.x), f64::from(back.y), f64::from(back.z));
+
+    let mut cam_points = Vec::with_capacity(world_points.len());
+    let (mut min_x, mut max_x) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut min_z, mut max_z) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &point in world_points {
+        if !point.is_finite() {
+            return Err("Body-reference auto-framing encountered nonfinite body geometry".into());
+        }
+        let (px, py, pz) = (f64::from(point.x), f64::from(point.y), f64::from(point.z));
+        let x = px * rx + py * ry + pz * rz;
+        let y = px * ux + py * uy + pz * uz;
+        let z = px * bx + py * by + pz * bz;
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+            return Err("Body-reference auto-framing produced nonfinite camera coordinates".into());
+        }
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_y = min_y.min(y);
+        max_y = max_y.max(y);
+        min_z = min_z.min(z);
+        max_z = max_z.max(z);
+        cam_points.push([x, y, z]);
+    }
+
+    let x_span = max_x - min_x;
+    let y_span = max_y - min_y;
+    if !x_span.is_finite() || !y_span.is_finite() || (x_span <= 1e-6 && y_span <= 1e-6) {
+        return Err("Body-reference auto-framing requires non-degenerate projected extent".into());
+    }
+
+    let h = f64::from(target_height_fraction);
+    let w = f64::from(max_width_fraction);
+    let fov_rad = f64::from(fov_degrees).to_radians();
+    let tan_y = (fov_rad * 0.5).tan();
+    let tan_x = tan_y * f64::from(aspect);
+    if !tan_y.is_finite() || !tan_x.is_finite() || tan_y <= 0.0 || tan_x <= 0.0 {
+        return Err(
+            "Body-reference auto-framing requires positive finite projection slopes".into(),
+        );
+    }
+    let hy = h * tan_y;
+    let wx = w * tan_x;
+
+    let mut a_y = f64::NEG_INFINITY;
+    let mut b_y = f64::NEG_INFINITY;
+    let mut a_x = f64::NEG_INFINITY;
+    let mut b_x = f64::NEG_INFINITY;
+    for &[x, y, z] in &cam_points {
+        a_y = a_y.max(y + hy * z);
+        b_y = b_y.max(-y + hy * z);
+        a_x = a_x.max(x + wx * z);
+        b_x = b_x.max(-x + wx * z);
+    }
+
+    // Closed-form exact minimum camera depth along `+back` for perspective
+    // bounds `|ndc_y| <= h` and `|ndc_x| <= w`. Wide cases pull back to `c_z_x`,
+    // reducing height first while keeping the full body uncropped.
+    let c_z_y = (a_y + b_y) / (2.0 * hy);
+    let c_z_x = (a_x + b_x) / (2.0 * wx);
+    let depth_span = (max_z - min_z).max(0.0);
+    let extent = x_span.max(y_span).max(depth_span);
+    let min_clearance = (f64::from(base_near) * 2.0).max(extent * 1e-3).max(1e-4);
+    let c_z = c_z_y.max(c_z_x).max(max_z + min_clearance);
+    if !c_z.is_finite() || c_z <= max_z {
+        return Err("Body-reference auto-framing produced invalid camera depth".into());
+    }
+    let width_limited = c_z_x > c_z_y + 1e-9 && c_z_x >= max_z + min_clearance;
+
+    let c_x = center_projected_axis(&cam_points, 0, c_z, min_x, max_x);
+    let c_y = center_projected_axis(&cam_points, 1, c_z, min_y, max_y);
+
+    let min_depth = (c_z - max_z) as f32;
+    let max_depth = (c_z - min_z) as f32;
+    if !min_depth.is_finite() || !max_depth.is_finite() || min_depth <= 0.0 || max_depth < min_depth
+    {
+        return Err("Body-reference auto-framing produced nonfinite depth bounds".into());
+    }
+    let near = base_near.min(min_depth * 0.5).max(1e-5);
+    let far = base_far.max(max_depth * 1.5 + 1.0);
+    if !near.is_finite() || !far.is_finite() || near <= 0.0 || near >= min_depth || far <= max_depth
+    {
+        return Err("Body-reference auto-framing produced invalid near/far bounds".into());
+    }
+
+    let eye = Vec3::new(
+        (c_x * rx + c_y * ux + c_z * bx) as f32,
+        (c_x * ry + c_y * uy + c_z * by) as f32,
+        (c_x * rz + c_y * uz + c_z * bz) as f32,
+    );
+    let z_mid = 0.5 * (min_z + max_z);
+    let target = Vec3::new(
+        (c_x * rx + c_y * ux + z_mid * bx) as f32,
+        (c_x * ry + c_y * uy + z_mid * by) as f32,
+        (c_x * rz + c_y * uz + z_mid * bz) as f32,
+    );
+    let distance = (c_z - z_mid) as f32;
+    if !eye.is_finite() || !target.is_finite() || !distance.is_finite() || distance <= 0.0 {
+        return Err("Body-reference auto-framing produced nonfinite camera transform".into());
+    }
+
+    let camera = Transform {
+        translation: eye,
+        rotation,
+        scale: Vec3::ONE,
+    };
+    let view = camera.to_matrix().inverse();
+    let projection = Mat4::perspective_infinite_reverse_rh(fov_degrees.to_radians(), aspect, near);
+    let view_proj = projection * view;
+    if !view.is_finite() || !projection.is_finite() || !view_proj.is_finite() {
+        return Err("Body-reference auto-framing produced nonfinite projection matrices".into());
+    }
+
+    // Measure actual projected NDC bounds through the exact rasterization matrix.
+    let (mut min_ndc_x, mut max_ndc_x) = (f32::INFINITY, f32::NEG_INFINITY);
+    let (mut min_ndc_y, mut max_ndc_y) = (f32::INFINITY, f32::NEG_INFINITY);
+    for &point in world_points {
+        let clip = view_proj * point.extend(1.0);
+        if !clip.is_finite() || clip.w <= near || clip.w >= far {
+            return Err(
+                "Body-reference auto-framing failed to place geometry inside perspective frustum"
+                    .into(),
+            );
+        }
+        let ndc_x = clip.x / clip.w;
+        let ndc_y = clip.y / clip.w;
+        if !ndc_x.is_finite() || !ndc_y.is_finite() {
+            return Err("Body-reference auto-framing produced nonfinite NDC coordinates".into());
+        }
+        min_ndc_x = min_ndc_x.min(ndc_x);
+        max_ndc_x = max_ndc_x.max(ndc_x);
+        min_ndc_y = min_ndc_y.min(ndc_y);
+        max_ndc_y = max_ndc_y.max(ndc_y);
+    }
+
+    let report = BodyReferenceFramingReport {
+        target_height_fraction,
+        max_width_fraction,
+        achieved_height_fraction: 0.5 * (max_ndc_y - min_ndc_y),
+        achieved_width_fraction: 0.5 * (max_ndc_x - min_ndc_x),
+        horizontal_center_ndc: 0.5 * (min_ndc_x + max_ndc_x),
+        vertical_center_ndc: 0.5 * (min_ndc_y + max_ndc_y),
+        min_ndc_x,
+        max_ndc_x,
+        min_ndc_y,
+        max_ndc_y,
+        top_margin_fraction: 0.5 * (1.0 - max_ndc_y),
+        bottom_margin_fraction: 0.5 * (min_ndc_y + 1.0),
+        left_margin_fraction: 0.5 * (min_ndc_x + 1.0),
+        right_margin_fraction: 0.5 * (1.0 - max_ndc_x),
+        width_limited,
+        camera_translation: eye.to_array(),
+        target_point: target.to_array(),
+        distance,
+    };
+    Ok(FittedCamera {
+        view,
+        projection,
+        near,
+        far,
+        report,
+    })
+}
+
+struct PreparedPart {
+    name: &'static str,
+    transform: [f32; 16],
+    positions: Vec<[f32; 3]>,
+    indices: Vec<usize>,
+}
+
+fn collect_body_world_points(prepared: &[PreparedPart]) -> Result<Vec<Vec3>, String> {
+    let mut world_points = Vec::new();
+    for part in prepared {
+        if part.name != "body" {
+            continue;
+        }
+        if !part.transform.iter().all(|v| v.is_finite()) {
+            return Err("Nonfinite published stage transform".into());
+        }
+        let transform = Mat4::from_cols_array(&part.transform);
+        let mut seen = vec![false; part.positions.len()];
+        for &index in &part.indices {
+            let position = part
+                .positions
+                .get(index)
+                .ok_or("Published triangle index outside mesh")?;
+            if !seen[index] {
+                seen[index] = true;
+                let local = Vec3::from_array(*position);
+                if !local.is_finite() {
+                    return Err("Nonfinite published position".into());
+                }
+                world_points.push(transform.transform_point3(local));
+            }
+        }
+    }
+    if world_points.is_empty() {
+        return Err("Body-reference auto-framing requires non-empty body geometry".into());
+    }
+    Ok(world_points)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_inner(
     doc: &SceneDocument,
     bytes: BTreeMap<String, Vec<u8>>,
@@ -466,7 +875,11 @@ fn render_inner(
     body_reference: bool,
     level1: bool,
     sample_seconds: Option<f32>,
+    framing: BodyReferenceFraming,
 ) -> Result<CpuImage, String> {
+    if framing == BodyReferenceFraming::FitBody && !body_reference {
+        return Err("Body-reference auto-framing supports body-reference mode only".into());
+    }
     if let Some(seconds) = sample_seconds {
         if !body_reference {
             return Err("Sampled reference-motion export supports body-reference mode only".into());
@@ -478,15 +891,8 @@ fn render_inner(
     if !(64..=2048).contains(&width) || !(64..=2048).contains(&height) {
         return Err("CPU export dimensions must each be 64..=2048".into());
     }
-    let (camera, near, far) =
+    let (base_camera, base_near, base_far) =
         crate::stage::camera_geometry(&doc.stage.camera, doc.character.scale)?;
-    let view = camera.to_matrix().inverse();
-    // Same reverse-Z infinite RH perspective used by Bevy's PerspectiveProjection.
-    let projection = Mat4::perspective_infinite_reverse_rh(
-        doc.stage.camera.fov_degrees.to_radians(),
-        width as f32 / height as f32,
-        near,
-    );
     let mut app = prepare_static_app(doc, bytes)?;
     let frame = if let Some(seconds) = sample_seconds {
         app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
@@ -498,40 +904,87 @@ fn render_inner(
     } else {
         static_frame(&app, doc, body_reference || level1)?
     };
-    let mut raster = Raster::new(width, height);
-    let mut geometry_bytes = Vec::new();
-    let mut parts = Vec::new();
+    let mut prepared = Vec::new();
     for part in frame.parts {
         if body_reference && part.name != "body" {
             continue;
         }
-        let original_indices: &[usize] = if body_reference {
-            part.full_body_indices
-                .as_deref()
-                .ok_or("complete fitted body topology absent")?
-        } else {
-            &part.indices
-        };
-        let transform = Mat4::from_cols_array(&part.transform);
-        let matrix = projection * view * transform;
         let refined = if level1 && part.name == "body" {
             Some(level1_body(&part, body_reference)?)
         } else {
             None
         };
-        let indices: &[usize] = refined
-            .as_ref()
-            .map_or(original_indices, |(_, indices)| indices);
-        let positions: &[[f32; 3]] = refined
-            .as_ref()
-            .map_or(&part.frame.positions, |(positions, _)| positions);
+        let (positions, indices) = match refined {
+            Some((positions, indices)) => (positions, indices),
+            None => {
+                let indices = if body_reference {
+                    part.full_body_indices
+                        .ok_or("complete fitted body topology absent")?
+                } else {
+                    part.indices
+                };
+                (part.frame.positions, indices)
+            }
+        };
         if indices.len() % 3 != 0 || positions.is_empty() {
             return Err("Published CPU mesh has invalid triangle topology".into());
         }
-        geometry_bytes.extend_from_slice(part.name.as_bytes());
+        prepared.push(PreparedPart {
+            name: part.name,
+            transform: part.transform,
+            positions,
+            indices,
+        });
+    }
+    let aspect = width as f32 / height as f32;
+    let (view, projection, near, far, framing_report) = match framing {
+        BodyReferenceFraming::SavedCamera => {
+            let view = base_camera.to_matrix().inverse();
+            // Same reverse-Z infinite RH perspective used by Bevy's PerspectiveProjection.
+            let projection = Mat4::perspective_infinite_reverse_rh(
+                doc.stage.camera.fov_degrees.to_radians(),
+                aspect,
+                base_near,
+            );
+            (view, projection, base_near, base_far, None)
+        }
+        BodyReferenceFraming::FitBody => {
+            let world_points = collect_body_world_points(&prepared)?;
+            let fitted = fit_body_reference_camera(
+                &world_points,
+                base_camera.rotation,
+                doc.stage.camera.fov_degrees,
+                aspect,
+                base_near,
+                base_far,
+                BODY_REFERENCE_TARGET_HEIGHT_FRACTION,
+                BODY_REFERENCE_MAX_WIDTH_FRACTION,
+            )?;
+            (
+                fitted.view,
+                fitted.projection,
+                fitted.near,
+                fitted.far,
+                Some(fitted.report),
+            )
+        }
+    };
+    let mut raster = Raster::new(width, height);
+    let mut geometry_bytes = Vec::new();
+    let mut parts = Vec::new();
+    for PreparedPart {
+        name,
+        transform: raw_transform,
+        positions,
+        indices,
+    } in prepared
+    {
+        let transform = Mat4::from_cols_array(&raw_transform);
+        let matrix = projection * view * transform;
+        geometry_bytes.extend_from_slice(name.as_bytes());
         geometry_bytes.push(0);
         geometry_bytes.extend_from_slice(&(positions.len() as u64).to_le_bytes());
-        for point in positions {
+        for point in &positions {
             for v in point {
                 if !v.is_finite() {
                     return Err("Nonfinite published position".into());
@@ -539,11 +992,11 @@ fn render_inner(
                 geometry_bytes.extend_from_slice(&v.to_le_bytes());
             }
         }
-        for v in part.transform {
+        for v in raw_transform {
             geometry_bytes.extend_from_slice(&v.to_le_bytes());
         }
         geometry_bytes.extend_from_slice(&(indices.len() as u64).to_le_bytes());
-        for index in indices {
+        for index in &indices {
             geometry_bytes.extend_from_slice(&(*index as u64).to_le_bytes());
         }
         for triangle in indices.chunks_exact(3) {
@@ -567,7 +1020,7 @@ fn render_inner(
                 raster.triangle(vertices, far);
             }
         }
-        parts.push((part.name.into(), positions.len(), indices.len() / 3));
+        parts.push((name.into(), positions.len(), indices.len() / 3));
     }
     let covered_pixels = raster.depth.iter().filter(|z| z.is_finite()).count();
     if covered_pixels == 0 {
@@ -589,6 +1042,7 @@ fn render_inner(
         near,
         far,
         body_reference,
+        framing: framing_report,
     })
 }
 
@@ -822,5 +1276,189 @@ mod tests {
             SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character_belly_shape())
                 .unwrap();
         assert!(validate_reference_motion_body_reference_work(&belly, 0.0).is_err());
+    }
+
+    #[test]
+    fn body_reference_framing_fits_height_centers_horizontally_and_uses_perspective() {
+        // Asymmetric 3D points with strong perspective depth difference:
+        // naive AABB midpoint would leave the nearer limbs off-center in NDC.
+        let points = [
+            Vec3::new(-0.35, 0.0, -0.25),
+            Vec3::new(0.60, 0.0, 0.45),
+            Vec3::new(-0.20, 1.72, 0.10),
+            Vec3::new(0.45, 1.68, -0.20),
+            Vec3::new(0.85, 1.15, 0.55),
+        ];
+        let mut cam = nvwa_core::StageCamera::full_body();
+        for (az, el) in [(0.0, 0.0), (16.0, 8.0), (90.0, 0.0)] {
+            cam.azimuth_degrees = az;
+            cam.elevation_degrees = el;
+            let (base, near, far) = crate::stage::camera_geometry(&cam, 1.0).unwrap();
+            let fitted = fit_body_reference_camera(
+                &points,
+                base.rotation,
+                cam.fov_degrees,
+                16.0 / 9.0,
+                near,
+                far,
+                BODY_REFERENCE_TARGET_HEIGHT_FRACTION,
+                BODY_REFERENCE_MAX_WIDTH_FRACTION,
+            )
+            .unwrap();
+            let r = fitted.report;
+            assert!(!r.width_limited, "az={az} el={el}");
+            assert!(
+                (r.achieved_height_fraction - 0.85).abs() < 1e-4,
+                "az={az} el={el} got {}",
+                r.achieved_height_fraction
+            );
+            assert!(
+                r.horizontal_center_ndc.abs() < 1e-4,
+                "az={az} el={el} cx={}",
+                r.horizontal_center_ndc
+            );
+            assert!(
+                r.vertical_center_ndc.abs() < 1e-4,
+                "az={az} el={el} cy={}",
+                r.vertical_center_ndc
+            );
+            assert!(r.top_margin_fraction >= 0.074 && r.bottom_margin_fraction >= 0.074);
+            assert!(r.left_margin_fraction >= 0.074 && r.right_margin_fraction >= 0.074);
+            assert!(r.min_ndc_x > -0.86 && r.max_ndc_x < 0.86);
+            assert!(r.min_ndc_y > -0.86 && r.max_ndc_y < 0.86);
+        }
+    }
+
+    #[test]
+    fn body_reference_framing_width_limited_reduces_height_and_stays_uncropped() {
+        // Wide outstretched limb span rendered in a narrow portrait aspect.
+        let wide_limbs = [
+            Vec3::new(-0.95, 1.35, 0.15),
+            Vec3::new(0.95, 1.35, -0.10),
+            Vec3::new(-0.12, 0.0, 0.0),
+            Vec3::new(0.12, 1.70, 0.0),
+        ];
+        let mut cam = nvwa_core::StageCamera::full_body();
+        cam.azimuth_degrees = 0.0;
+        cam.elevation_degrees = 0.0;
+        let (base, near, far) = crate::stage::camera_geometry(&cam, 1.0).unwrap();
+        let fitted = fit_body_reference_camera(
+            &wide_limbs,
+            base.rotation,
+            cam.fov_degrees,
+            96.0 / 320.0,
+            near,
+            far,
+            BODY_REFERENCE_TARGET_HEIGHT_FRACTION,
+            BODY_REFERENCE_MAX_WIDTH_FRACTION,
+        )
+        .unwrap();
+        let r = fitted.report;
+        assert!(r.width_limited);
+        assert!((r.achieved_width_fraction - 0.85).abs() < 1e-4);
+        assert!(r.achieved_height_fraction < 0.50);
+        assert!(r.achieved_height_fraction > 0.10);
+        assert!(r.horizontal_center_ndc.abs() < 1e-4);
+        assert!(r.vertical_center_ndc.abs() < 1e-4);
+        assert!(r.left_margin_fraction >= 0.074 && r.right_margin_fraction >= 0.074);
+        assert!(r.top_margin_fraction > 0.25 && r.bottom_margin_fraction > 0.25);
+    }
+
+    #[test]
+    fn body_reference_framing_handles_empty_degenerate_nonfinite_and_depth_extremes() {
+        let valid_box = [Vec3::new(-0.5, 0.0, 0.0), Vec3::new(0.5, 1.7, 0.0)];
+        let id = Quat::IDENTITY;
+        // Empty, single-point, Z-only degenerate, and nonfinite point sets reject.
+        assert!(fit_body_reference_camera(&[], id, 36.0, 1.0, 0.05, 250.0, 0.85, 0.85).is_err());
+        assert!(
+            fit_body_reference_camera(
+                &[Vec3::new(0.0, 1.0, 0.0)],
+                id,
+                36.0,
+                1.0,
+                0.05,
+                250.0,
+                0.85,
+                0.85
+            )
+            .is_err()
+        );
+        assert!(
+            fit_body_reference_camera(
+                &[Vec3::new(0.0, 1.0, -1.0), Vec3::new(0.0, 1.0, 2.0)],
+                id,
+                36.0,
+                1.0,
+                0.05,
+                250.0,
+                0.85,
+                0.85
+            )
+            .is_err()
+        );
+        for bad in [
+            Vec3::new(f32::NAN, 0.0, 0.0),
+            Vec3::new(0.0, f32::INFINITY, 0.0),
+            Vec3::new(0.0, 0.0, f32::NEG_INFINITY),
+        ] {
+            let pts = [valid_box[0], valid_box[1], bad];
+            assert!(
+                fit_body_reference_camera(&pts, id, 36.0, 1.0, 0.05, 250.0, 0.85, 0.85).is_err()
+            );
+        }
+        // Invalid camera/projection/fraction inputs reject consistently.
+        assert!(
+            fit_body_reference_camera(
+                &valid_box,
+                Quat::from_xyzw(0.0, 0.0, 0.0, 0.0),
+                36.0,
+                1.0,
+                0.05,
+                250.0,
+                0.85,
+                0.85
+            )
+            .is_err()
+        );
+        assert!(
+            fit_body_reference_camera(
+                &valid_box,
+                Quat::from_xyzw(f32::NAN, 0.0, 0.0, 1.0),
+                36.0,
+                1.0,
+                0.05,
+                250.0,
+                0.85,
+                0.85
+            )
+            .is_err()
+        );
+        for (fov, aspect, near, far, h, w) in [
+            (0.0, 1.0, 0.05, 250.0, 0.85, 0.85),
+            (180.0, 1.0, 0.05, 250.0, 0.85, 0.85),
+            (f32::NAN, 1.0, 0.05, 250.0, 0.85, 0.85),
+            (36.0, 0.0, 0.05, 250.0, 0.85, 0.85),
+            (36.0, f32::INFINITY, 0.05, 250.0, 0.85, 0.85),
+            (36.0, 1.0, 0.0, 250.0, 0.85, 0.85),
+            (36.0, 1.0, 10.0, 10.0, 0.85, 0.85),
+            (36.0, 1.0, 0.05, 250.0, 1.0, 0.85),
+            (36.0, 1.0, 0.05, 250.0, 0.85, 0.0),
+        ] {
+            assert!(
+                fit_body_reference_camera(&valid_box, id, fov, aspect, near, far, h, w).is_err()
+            );
+        }
+        // Extreme forward needle stays safely ahead of near plane and uncropped.
+        let needle = [
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(0.0, 0.5, 100.0),
+        ];
+        let fitted =
+            fit_body_reference_camera(&needle, id, 36.0, 1.0, 0.05, 250.0, 0.85, 0.85).unwrap();
+        assert!(fitted.report.achieved_height_fraction <= 0.85 + 1e-4);
+        assert!(fitted.report.top_margin_fraction >= 0.074);
+        assert!(fitted.report.bottom_margin_fraction >= 0.074);
+        assert!(fitted.near > 0.0 && fitted.far > fitted.near);
     }
 }

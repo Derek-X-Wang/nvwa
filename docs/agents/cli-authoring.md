@@ -284,6 +284,21 @@ receipt records `pose_source: "sampled_reference_motion"`, `requested_seconds` (
 representation as `reference-pose`), and `clip_id`, with no chair/contact or motion-quality
 claim.
 
+For gray body-reference exports with no deliberately chosen camera, use the
+distinguishable `render-body-reference <work.json> --assets <root> --output <new-directory>`
+route (advertised under `describe-capabilities.cpu_render.body_reference_framing`), which
+defaults to generic perspective framing (`--framing fit-body`, also opt-in on
+`render --mode body-reference --framing fit-body`). It reuses the posed body geometry and
+saved viewing orientation/FOV to target ~85% projected body height with horizontal
+centering, edge margins, and complete head/feet; wide limb spans in narrow aspect ratios
+reduce height first to remain uncropped and report `framing.achieved_height_fraction` and
+`framing.width_limited` in the receipt. Because Work schema 4 `stage.camera` has no
+explicit-vs-default provenance bit, framing is selected strictly by CLI route/flag
+provenance (never by `StageCamera::full_body()` value equality): bare
+`render --mode body-reference` preserves the saved camera and old receipts, and passing
+`--framing saved` on either route matches it identically while keeping the input Work
+immutable. `--framing fit-body` is rejected on silhouette mode.
+
 ### Optional authored fixture GLB export
 
 Build the CLI with both `cpu-render,motion-query` features to enable
