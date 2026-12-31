@@ -788,12 +788,13 @@ fn advance(world: &mut World, c: &mut Candidate) -> Result<(), String> {
         } else {
             resolved
         };
-        // These are the mixed reopen lanes covered by V15. V10 and V11
-        // must opt in at their *first* render; enabling it only for V15 or
-        // after a switch would leave each earlier reference frame random.
+        // These are the mixed reopen lanes covered by V15, plus public V8
+        // hip-contour multi-target body references. V8, V10 and V11 must opt
+        // in at their *first* render; enabling it only after a switch would
+        // leave each earlier reference frame random.
         if matches!(
             version,
-            B1AssetVersion::V10 | B1AssetVersion::V11 | B1AssetVersion::V15
+            B1AssetVersion::V8 | B1AssetVersion::V10 | B1AssetVersion::V11 | B1AssetVersion::V15
         ) {
             resolved.use_stable_target_order();
         }
@@ -3940,6 +3941,63 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn hip_contour_multi_target_uses_stable_sorted_accumulation() {
+        let (mut app, dir, _) = motion_app();
+        fill_version(&dir, B1AssetVersion::V8);
+        let mut doc =
+            SceneDocument::from_profile(nvwa_core::CharacterProfile::b1_character_hip_contour())
+                .unwrap();
+        for key in ["waist_circumference", "hip_width", "hip_depth"] {
+            doc.character.parameters.insert(key.into(), 0.75);
+        }
+        open_ready(&mut app, doc);
+        let world = app.world();
+        let active = world.resource::<B1Runtime>().active.as_ref().unwrap();
+        let template = world
+            .resource::<Assets<CharacterTemplate>>()
+            .get(&active.template)
+            .unwrap();
+        assert_eq!(template.shapes.len(), 1);
+        let morphs = &template.shapes[0].morphs;
+        let base = &world.resource::<BaseMesh>().vertices;
+        let targets_arc = &world.resource::<MakeHumanMorphs>().targets;
+        let actual = adjust_helpers_to_morphs(morphs, targets_arc, base).unwrap();
+        let targets = targets_arc.read().unwrap();
+        let accumulate = |order: &[(&'static str, f32)]| -> Vec<[u32; 3]> {
+            let mut helpers = base.to_vec();
+            for &(name, weight) in order {
+                let target = targets.get(name).unwrap();
+                for TargetDelta { vertex, offset } in &target.deltas {
+                    helpers[*vertex as usize] += *offset * weight;
+                }
+            }
+            helpers
+                .into_iter()
+                .map(|p| p.to_array().map(f32::to_bits))
+                .collect()
+        };
+        let mut entries: Vec<(&'static str, f32)> = morphs
+            .iter()
+            .map(|(&name, &weight)| (name, weight))
+            .collect();
+        entries.sort_unstable_by_key(|&(name, _)| name);
+        let sorted = accumulate(&entries);
+        entries.reverse();
+        let reversed = accumulate(&entries);
+        assert_ne!(
+            sorted, reversed,
+            "overlapping V8 targets must be f32 order-sensitive"
+        );
+        let actual_bits: Vec<[u32; 3]> = actual
+            .into_iter()
+            .map(|p| p.to_array().map(f32::to_bits))
+            .collect();
+        assert_eq!(
+            actual_bits, sorted,
+            "V8 multi-target accumulation must follow stable sorted target-name order"
+        );
     }
     #[test]
     fn arm_proportions_zero_preserves_v8_and_lengths_refit_bilateral_joints() {
